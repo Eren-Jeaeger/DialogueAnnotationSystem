@@ -623,6 +623,10 @@ async function loadState() {
   S.labels = r.data.labels || {};
   S.annotator = r.data.annotator_id;
   applyLanguageFilter();
+  const n = L.nextUnlabelled(ids(), S.labels, -1);
+  S.idx = n >= 0 ? n : 0;
+  S.timerStart = Date.now();
+  render();
 }
 
 function applyLanguageFilter() {
@@ -745,9 +749,9 @@ $("auth-form").addEventListener("submit", async (e) => {
     // New user or no languages selected yet -> choose languages in profile screen
     await openProfileScreen(true);
   } else {
-    // Show workspace immediately while state loads in background
+    // Load workspace state so items, labels, and username are fully populated
+    await loadState();
     showItems(true);
-    loadState();
   }
 });
 
@@ -967,13 +971,14 @@ async function init() {
     hideSplash();
     await openProfileScreen(true);
   } else if (window.location.hash === "#/profile") {
+    await loadState();
     hideSplash();
     await openProfileScreen(false);
   } else {
-    // Show workspace immediately, load items data in background
+    // Load state before hiding splash so workspace is fully populated upon reveal
+    await loadState();
     hideSplash();
     showItems(false);
-    loadState();
   }
 }
 
