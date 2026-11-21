@@ -310,12 +310,31 @@ code { background: #f1f5f9; color: var(--accent); padding: 2px 6px; border-radiu
 @media (min-width: 700px) { :root { --card-pad: var(--s4); } }
 @media (min-width: 1200px) {
   #item-screen { grid-template-columns: minmax(0,1fr) minmax(0,1.618fr) minmax(0,1fr); align-items: start; gap: var(--s5);
-    max-width: calc(760px + 2 * 470px + 2 * var(--s5) + 2 * var(--s4)); padding: var(--s3) var(--s4); }
+    max-width: calc(760px + 2 * 470px + 2 * var(--s5) + 2 * var(--s4)); padding: var(--s3) var(--s4); position: relative; }
   #guide-left, #guide-right { min-height: 0; }
   #guide-left { grid-column: 1; grid-row: 1; }
+  #main { grid-column: 2; grid-row: 1; }
   #guide-right { grid-column: 3; grid-row: 1; }
   .guide { position: sticky; top: var(--s3); max-height: calc(100vh - 2 * var(--s3)); overflow-y: auto; }
   #guide-back { display: none; }
+
+  /* Profile button positioned at the top right in the Worked Examples space */
+  #profile-btn {
+    position: absolute;
+    top: calc(var(--s3) + 8px);
+    right: calc(var(--s4) + 12px);
+    z-index: 30;
+  }
+}
+
+@media (max-width: 1199.98px) {
+  #profile-btn {
+    position: fixed;
+    top: 10px;
+    right: 14px;
+    z-index: 50;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.15);
+  }
 }
 
 @media (min-width: 1200px) and (min-height: 720px) {
@@ -402,24 +421,27 @@ code { background: #f1f5f9; color: var(--accent); padding: 2px 6px; border-radiu
 #export-btn { padding: var(--s1) var(--s3); border-radius: var(--r-pill); flex: none; color: var(--accent); border-color: rgba(37,99,235,.4); background: #eff6ff; }
 #export-btn:hover { background: #dbeafe; border-color: var(--accent); }
 
-/* Profile button / interface metaphor in topbar */
+/* Profile button / interface metaphor in the top right */
 .profile-btn {
-  margin-left: 0; cursor: pointer; background: #ffffff; border: 1.5px solid #cbd5e1;
-  display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 5px !important;
+  cursor: pointer; background: #ffffff; border: 1.5px solid #cbd5e1;
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 6px !important;
+  height: 36px; border-radius: var(--r-pill);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   transition: all .15s ease;
 }
 .profile-btn:hover {
   border-color: var(--accent); background: #eff6ff;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+  transform: translateY(-1px);
 }
 .avatar-dot {
   width: 24px; height: 24px; border-radius: 50%;
   background: linear-gradient(135deg, #2563eb, #3b82f6);
-  color: #ffffff; font-size: 11px; font-weight: 800;
+  color: #ffffff; font-size: 12px; font-weight: 800;
   display: inline-flex; align-items: center; justify-content: center; flex: none;
 }
 .profile-btn strong {
-  font-size: var(--t-sm); color: #0f172a; max-width: 100px;
+  font-size: var(--t-sm); color: #0f172a; max-width: 120px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .profile-arrow {
