@@ -464,29 +464,67 @@ function toggleGuideline() {
   setGuideState(!atGuide);
 }
 
+function downloadCsvBlob(csvText, filename) {
+  const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "labels.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 async function exportNow() {
   const st = $("export-status");
   st.textContent = "Exporting...";
   try {
-    const r = await api("POST", "/api/export", {});
+    const r = await api("POST", "/api/export", { allow_partial: false });
     if (r.ok) {
       st.textContent = `Exported ${r.data.rows} rows`;
       if (r.data.csv) {
-        const blob = new Blob([r.data.csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = r.data.filename || "labels.csv";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        downloadCsvBlob(r.data.csv, r.data.filename);
+        showToast(`Exported ${r.data.rows} labels to ${r.data.filename}!`, true);
+        try { confetti(); } catch (_) {}
       }
-    } else {
-      st.textContent = `${r.data.error || "export failed"}${r.data.missing !== undefined ? ` (missing: ${r.data.missing})` : ""}`;
+      return;
     }
+
+    if (r.status === 409) {
+      const missing = r.data.missing || 0;
+      const completed = r.data.completed !== undefined ? r.data.completed : Object.keys(S.labels).length;
+      st.textContent = `${missing} item(s) still unlabelled (missing: ${missing})`;
+
+      if (completed > 0) {
+        const userWantsPartial = window.confirm(
+          `You have ${missing} unlabelled items remaining (${completed} completed so far).\n\nDo you want to download your ${completed} completed labels as a CSV now?`
+        );
+        if (userWantsPartial) {
+          st.textContent = "Exporting completed labels...";
+          const partialR = await api("POST", "/api/export", { allow_partial: true });
+          if (partialR.ok && partialR.data.csv) {
+            downloadCsvBlob(partialR.data.csv, partialR.data.filename);
+            st.textContent = `Downloaded ${partialR.data.rows} completed rows (${missing} remaining)`;
+            showToast(`Downloaded ${partialR.data.rows} completed labels!`, false);
+          } else {
+            st.textContent = partialR.data.error || "partial export failed";
+            showToast("Failed to download CSV: " + (partialR.data.error || "server error"), false);
+          }
+        } else {
+          showToast(`${missing} items remaining to complete full dataset.`, false);
+        }
+      } else {
+        showToast("No items labelled yet. Label at least one item before exporting.", false);
+      }
+      return;
+    }
+
+    st.textContent = `${r.data.error || "export failed"}`;
+    showToast("Export failed: " + (r.data.error || "unknown error"), false);
   } catch (e) {
     st.textContent = "export failed: server not reachable";
+    showToast("Export failed: server not reachable", false);
   }
   st.title = st.textContent;
 }

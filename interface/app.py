@@ -544,20 +544,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         user_labels = srv.labelStore.export_user(user["id"], user["username"])
                     except Exception as e:
                         return self._json(500, {"error": str(e)})
+
+                    try:
+                        export_body = json.loads(raw.decode("utf-8")) if raw else {}
+                    except Exception:
+                        export_body = {}
+                    allow_partial = bool(export_body.get("allow_partial", False))
+
                     missing = sum(1 for i in srv.items if i["item_id"] not in user_labels)
-                    if missing:
-                        return self._json(409, {"error": f"{missing} item(s) still unlabelled", "missing": missing})
+                    if missing and not allow_partial:
+                        return self._json(409, {
+                            "error": f"{missing} item(s) still unlabelled",
+                            "missing": missing,
+                            "completed": len(user_labels),
+                            "total": len(srv.items),
+                        })
+
                     recs = [{**r, "annotator_id": user["username"]} for r in user_labels.values()]
-                    csv_text = self._build_csv(srv.items, recs)
+                    items_to_export = [it for it in srv.items if it["item_id"] in user_labels] if (missing and allow_partial) else srv.items
+                    csv_text = self._build_csv(items_to_export, recs)
                     outDir = Path(srv.dataDir) / "export"
                     outDir.mkdir(exist_ok=True)
                     out = outDir / f"{user['username']}_labels.csv"
                     out.write_text(csv_text, encoding="utf-8")
                     return self._json(200, {
                         "path": str(out),
-                        "rows": len(srv.items),
+                        "rows": len(recs),
                         "csv": csv_text,
                         "filename": f"{user['username']}_labels.csv",
+                        "partial": bool(missing),
                     })
                 else:
                     with store.lock:
