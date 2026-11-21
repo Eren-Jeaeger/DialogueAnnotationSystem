@@ -476,6 +476,66 @@ function downloadCsvBlob(csvText, filename) {
   URL.revokeObjectURL(url);
 }
 
+function showExportConfirmationModal({ completed, total, missing }) {
+  return new Promise((resolve) => {
+    const modal = $("export-modal");
+    if (!modal) {
+      resolve(window.confirm(`You have completed ${completed} of ${total} labels. Download CSV now?`));
+      return;
+    }
+
+    const compEl = $("export-modal-completed");
+    const totEl = $("export-modal-total");
+    const remEl = $("export-modal-remaining");
+    const btnCountEl = $("export-modal-btn-count");
+    const fillEl = $("export-modal-progress-fill");
+    const btnConfirm = $("export-modal-confirm");
+    const btnCancel = $("export-modal-cancel");
+
+    if (compEl) compEl.textContent = completed;
+    if (totEl) totEl.textContent = total;
+    if (remEl) remEl.textContent = missing;
+    if (btnCountEl) btnCountEl.textContent = completed;
+    if (fillEl) {
+      const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((completed / total) * 100))) : 0;
+      fillEl.style.width = `${pct}%`;
+    }
+
+    modal.hidden = false;
+
+    function cleanup(result) {
+      modal.hidden = true;
+      window.removeEventListener("keydown", onKeyDown);
+      modal.removeEventListener("click", onBackdrop);
+      if (btnConfirm) btnConfirm.removeEventListener("click", onConfirm);
+      if (btnCancel) btnCancel.removeEventListener("click", onCancel);
+      resolve(result);
+    }
+
+    function onConfirm() { cleanup(true); }
+    function onCancel() { cleanup(false); }
+    function onBackdrop(e) {
+      if (e.target === modal) cleanup(false);
+    }
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cleanup(false);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        cleanup(true);
+      }
+    }
+
+    if (btnConfirm) btnConfirm.addEventListener("click", onConfirm);
+    if (btnCancel) btnCancel.addEventListener("click", onCancel);
+    modal.addEventListener("click", onBackdrop);
+    window.addEventListener("keydown", onKeyDown);
+
+    if (btnConfirm) btnConfirm.focus();
+  });
+}
+
 async function exportNow() {
   const st = $("export-status");
   st.textContent = "Exporting...";
@@ -493,13 +553,12 @@ async function exportNow() {
 
     if (r.status === 409) {
       const missing = r.data.missing || 0;
+      const total = r.data.total || (S.items ? S.items.length : 200);
       const completed = r.data.completed !== undefined ? r.data.completed : Object.keys(S.labels).length;
       st.textContent = `${missing} item(s) still unlabelled (missing: ${missing})`;
 
       if (completed > 0) {
-        const userWantsPartial = window.confirm(
-          `You have ${missing} unlabelled items remaining (${completed} completed so far).\n\nDo you want to download your ${completed} completed labels as a CSV now?`
-        );
+        const userWantsPartial = await showExportConfirmationModal({ completed, total, missing });
         if (userWantsPartial) {
           st.textContent = "Exporting completed labels...";
           const partialR = await api("POST", "/api/export", { allow_partial: true });
@@ -600,7 +659,11 @@ function renderLangTabs() {
   const allBtn = document.createElement("button");
   allBtn.type = "button";
   allBtn.className = "lang-tab" + (S.activeLanguage === "all" ? " active" : "");
-  allBtn.innerHTML = `All <span class="count">${totalSelected}</span>`;
+  allBtn.append("All ");
+  const allCountSpan = document.createElement("span");
+  allCountSpan.className = "count";
+  allCountSpan.textContent = totalSelected;
+  allBtn.append(allCountSpan);
   allBtn.addEventListener("click", () => switchActiveLanguage("all"));
   container.append(allBtn);
 
@@ -610,7 +673,11 @@ function renderLangTabs() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "lang-tab" + (S.activeLanguage === c ? " active" : "");
-    btn.innerHTML = `${code.toUpperCase()} <span class="count">${counts[c] || 0}</span>`;
+    btn.append(`${code.toUpperCase()} `);
+    const countSpan = document.createElement("span");
+    countSpan.className = "count";
+    countSpan.textContent = counts[c] || 0;
+    btn.append(countSpan);
     btn.addEventListener("click", () => switchActiveLanguage(c));
     container.append(btn);
   });

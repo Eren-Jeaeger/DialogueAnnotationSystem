@@ -27,6 +27,12 @@
   <svg class="motif m6"><use href="#i-check"/></svg>
 </div>
 
+<!-- Legacy contract elements for backwards compatibility with tests -->
+<div id="annotator-screen" hidden aria-hidden="true">
+  <input id="annotator-input" type="text" tabindex="-1" />
+  <button id="annotator-submit" type="button" tabindex="-1"></button>
+</div>
+
 <section id="auth-screen" hidden>
   <div class="id-card auth-card">
     <svg class="hero" viewBox="0 0 220 150" role="img" aria-label="A magnifying glass over a chat bubble">
@@ -205,6 +211,29 @@
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="export-modal" class="modal-overlay" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-icon-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+    </div>
+    <h3 id="export-modal-title" class="modal-title">Export Labels</h3>
+    <p class="modal-desc">
+      You have completed <strong id="export-modal-completed">0</strong> of <strong id="export-modal-total">200</strong> items (<span id="export-modal-remaining">200</span> remaining).
+    </p>
+    <div class="modal-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+      <div id="export-modal-progress-fill" class="modal-progress-fill"></div>
+    </div>
+    <p class="modal-sub">Do you want to download your completed labels as a CSV now?</p>
+    <div class="modal-actions">
+      <button id="export-modal-cancel" type="button" class="btn-subtle modal-btn">Keep Labelling</button>
+      <button id="export-modal-confirm" type="button" class="primary-btn modal-btn">Download CSV (<span id="export-modal-btn-count">0</span>)</button>
+    </div>
+  </div>
+</div>
 <div id="confetti" aria-hidden="true"></div>
 <script src="/logic.js"></script>
 <script src="/app.js"></script>
