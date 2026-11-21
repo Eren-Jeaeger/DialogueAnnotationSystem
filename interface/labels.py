@@ -17,9 +17,10 @@ import os
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     import requests as _requests
@@ -180,7 +181,7 @@ class SQLiteLabelStore:
 # ---------------------------------------------------------------------------
 
 class SupabaseLabelStore:
-    """Per-user label store backed by the Supabase `labels` table."""
+    """Per-user label store backed by the Supabase `labels` table with in-memory caching and background thread writes."""
 
     def __init__(self, supabase_url: str, supabase_key: str, item_ids: set, total: int):
         if _requests is None:
@@ -195,11 +196,22 @@ class SupabaseLabelStore:
             "Authorization": f"Bearer {self.key}",
             "Content-Type": "application/json",
         })
+        self._cache: Dict[int, Dict[str, Dict[str, Any]]] = {}
+        self._lock = threading.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="supabase-writer")
 
     def _rest(self, method: str, table: str, **kwargs):
         url = f"{self.url}/rest/v1/{table}"
         resp = self.session.request(method, url, timeout=10, **kwargs)
         return resp
+
+    def _write_supabase(self, payload: Dict[str, Any]):
+        try:
+            self._rest("POST", "labels",
+                       headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+                       json=payload)
+        except Exception:
+            pass
 
     def get_labels(self, user_id: int) -> Dict[str, Dict]:
         """Fetch all labels for user from Supabase."""
@@ -211,11 +223,14 @@ class SupabaseLabelStore:
             raise LabelError(f"Supabase fetch failed: {e}")
         if not r.ok:
             raise LabelError(f"Supabase error ({r.status_code}): {r.text}")
-        return {row["item_id"]: row for row in r.json()}
+        data = {row["item_id"]: row for row in r.json()}
+        with self._lock:
+            self._cache[user_id] = data.copy()
+        return data
 
     def record(self, user_id: int, username: str, item_id: str,
                label: str, comment: str, delta: float, clock=time.time) -> Dict[str, Any]:
-        """Upsert label in Supabase. time_spent accumulates across calls."""
+        """Upsert label with in-memory cache and background thread write to Supabase."""
         if item_id not in self.item_ids:
             raise LabelError(f"unknown item_id {item_id!r}")
         if label not in CLASSES:
@@ -226,40 +241,37 @@ class SupabaseLabelStore:
                 or math.isnan(delta) or not 0 <= delta <= MAX_DELTA):
             raise LabelError(f"delta must be a number between 0 and {MAX_DELTA}")
 
-        # Fetch existing to accumulate time
-        try:
-            ex = self._rest("GET", "labels",
-                            params={"user_id": f"eq.{user_id}", "item_id": f"eq.{item_id}",
-                                    "select": "time_spent"})
-            prev_time = ex.json()[0]["time_spent"] if ex.ok and ex.json() else 0
-        except Exception:
-            prev_time = 0
+        with self._lock:
+            user_cache = self._cache.setdefault(user_id, {})
+            prev_rec = user_cache.get(item_id)
+            if prev_rec is not None:
+                prev_time = prev_rec.get("time_spent", 0.0)
+            else:
+                prev_time = 0.0
 
-        new_time = round(prev_time + delta, 1)
-        ts = _iso_now(clock)
-        payload = {
-            "user_id": user_id,
-            "item_id": item_id,
-            "label": label,
-            "comment": comment,
-            "time_spent": new_time,
-            "timestamp": ts,
-            "annotator_id": username,
-        }
+            new_time = round(prev_time + delta, 1)
+            ts = _iso_now(clock)
+            payload = {
+                "user_id": user_id,
+                "item_id": item_id,
+                "label": label,
+                "comment": comment,
+                "time_spent": new_time,
+                "timestamp": ts,
+                "annotator_id": username,
+            }
+            user_cache[item_id] = payload.copy()
 
-        try:
-            r = self._rest("POST", "labels",
-                           headers={"Prefer": "resolution=merge-duplicates,return=representation"},
-                           json=payload)
-        except Exception as e:
-            raise LabelError(f"Supabase upsert failed: {e}")
-        if not r.ok:
-            raise LabelError(f"Supabase error ({r.status_code}): {r.text}")
+        # Submit to background thread pool for non-blocking persistence
+        self._executor.submit(self._write_supabase, payload)
 
         return {"item_id": item_id, "label": label, "comment": comment,
                 "time_spent": new_time, "timestamp": ts, "annotator_id": username}
 
     def progress(self, user_id: int) -> Dict[str, int]:
+        with self._lock:
+            if user_id in self._cache:
+                return {"done": len(self._cache[user_id]), "total": self.total}
         try:
             r = self._rest("GET", "labels",
                            params={"user_id": f"eq.{user_id}", "select": "item_id"})

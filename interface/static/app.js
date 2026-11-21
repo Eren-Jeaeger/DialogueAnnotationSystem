@@ -327,36 +327,77 @@ function render() {
   scrollReplySoon();
 }
 
-async function save(label, delta, advance) {
-  if (S.busy || !S.items.length) return false;
-  S.busy = true;
+let pendingSavesCount = 0;
+
+function save(label, delta, advance) {
+  if (!S.items.length) return false;
   const id = curId();
   const comment = $("comment").value;
+
+  // 1. Optimistic instant local update
+  const before = L.progress(ids(), S.labels).done;
+  const prevTime = S.labels[id] ? (S.labels[id].time_spent || 0) : 0;
+  const optimisticRecord = {
+    label,
+    comment,
+    time_spent: Math.round((prevTime + delta) * 10) / 10,
+    timestamp: new Date().toISOString()
+  };
+  S.labels[id] = optimisticRecord;
+  delete S.drafts[id];
+  S.timerStart = Date.now();
+
+  // 2. Immediately advance to next item (0ms latency, zero lag!)
+  const next = advance ? L.nextUnlabelled(ids(), S.labels, S.idx) : -1;
+  if (next >= 0) goTo(next);
+  else render();
+
+  // 3. Celebrate milestones / quips immediately
+  try {
+    const p = L.progress(ids(), S.labels);
+    if (p.done > before) celebrate(before, p.done, p.total);
+  } catch (e) {
+    /* cosmetic */
+  }
+
+  // 4. Send background save in parallel without blocking user interaction
+  pendingSavesCount++;
+  setStatus(pendingSavesCount > 1 ? `saving (${pendingSavesCount})...` : "saving...");
+  dispatchBackgroundSave(id, label, comment, delta);
+  return true;
+}
+
+async function dispatchBackgroundSave(id, label, comment, delta, retries = 2) {
   try {
     const r = await api("POST", "/api/label", { item_id: id, label, comment, delta });
     if (!r.ok) throw new Error(r.data.error || "HTTP " + r.status);
+
     const rec = r.data.record;
-    const before = L.progress(ids(), S.labels).done;
-    S.labels[id] = { label: rec.label, comment: rec.comment, time_spent: rec.time_spent, timestamp: rec.timestamp };
-    delete S.drafts[id];
-    S.timerStart = Date.now();
-    const next = advance ? L.nextUnlabelled(ids(), S.labels, S.idx) : -1;
-    if (next >= 0) goTo(next);
-    else render();
-    setStatus("saved");
-    try {
-      tick($("save-status"), "ok");
-      const p = L.progress(ids(), S.labels);
-      if (p.done > before) celebrate(before, p.done, p.total);
-    } catch (e) {
-      /* cosmetic */
+    if (rec) {
+      // Reconcile with verified server record
+      S.labels[id] = {
+        label: rec.label,
+        comment: rec.comment,
+        time_spent: rec.time_spent,
+        timestamp: rec.timestamp
+      };
     }
-    return true;
+
+    pendingSavesCount = Math.max(0, pendingSavesCount - 1);
+    if (pendingSavesCount === 0) {
+      setStatus("saved");
+      try { tick($("save-status"), "ok"); } catch (_) {}
+    } else {
+      setStatus(`saving (${pendingSavesCount})...`);
+    }
   } catch (e) {
-    setStatus("save failed – retry", true);
-    return false;
-  } finally {
-    S.busy = false;
+    if (retries > 0) {
+      setTimeout(() => dispatchBackgroundSave(id, label, comment, delta, retries - 1), 1000);
+    } else {
+      pendingSavesCount = Math.max(0, pendingSavesCount - 1);
+      setStatus("save failed – retrying", true);
+      setTimeout(() => dispatchBackgroundSave(id, label, comment, delta, 0), 3000);
+    }
   }
 }
 
