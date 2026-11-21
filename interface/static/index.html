@@ -27,6 +27,27 @@
   <svg class="motif m6"><use href="#i-check"/></svg>
 </div>
 
+<!-- App-loading splash: shown immediately, hidden once JS resolves auth -->
+<div id="app-loading" role="status" aria-label="Loading">
+  <div class="splash-card">
+    <svg class="splash-logo" viewBox="0 0 220 150" aria-hidden="true">
+      <path class="hero-bubble" d="M30 22h120a12 12 0 0 1 12 12v58a12 12 0 0 1-12 12H80l-30 24v-24H30a12 12 0 0 1-12-12V34a12 12 0 0 1 12-12z"/>
+      <rect x="40" y="42" width="84" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <rect x="40" y="60" width="104" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <rect x="40" y="78" width="60" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <g class="hero-lens">
+        <circle cx="146" cy="82" r="34" fill="rgba(110,168,255,.18)" stroke="#6ea8ff" stroke-width="7"/>
+        <path d="M171 107l30 30" stroke="#6ea8ff" stroke-width="11" stroke-linecap="round"/>
+        <path d="M130 83l11 11 20-23" fill="none" stroke="#5fd69a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>
+    <p class="splash-title">Hallucination Hunter</p>
+    <div class="splash-spinner" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+  </div>
+</div>
+
 <!-- Legacy contract elements for backwards compatibility with tests -->
 <div id="annotator-screen" hidden aria-hidden="true">
   <input id="annotator-input" type="text" tabindex="-1" />

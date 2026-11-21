@@ -717,7 +717,21 @@ $("auth-form").addEventListener("submit", async (e) => {
   const remember = $("auth-remember") ? $("auth-remember").checked : false;
   const endpoint = S.authMode === "login" ? "/api/auth/login" : "/api/auth/signup";
 
-  const r = await api("POST", endpoint, { username, password });
+  // Show spinner on button immediately so the UI feels responsive
+  const submitBtn = $("auth-submit");
+  const originalText = submitBtn.textContent;
+  submitBtn.classList.add("loading");
+  submitBtn.disabled = true;
+
+  let r;
+  try {
+    r = await api("POST", endpoint, { username, password });
+  } finally {
+    submitBtn.classList.remove("loading");
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
+  }
+
   if (!r.ok) {
     $("auth-error").textContent = r.data.error || "Authentication failed";
     return;
@@ -731,9 +745,9 @@ $("auth-form").addEventListener("submit", async (e) => {
     // New user or no languages selected yet -> choose languages in profile screen
     await openProfileScreen(true);
   } else {
-    // Returning user with saved languages -> straight to workspace
-    await loadState();
+    // Show workspace immediately while state loads in background
     showItems(true);
+    loadState();
   }
 });
 
@@ -902,11 +916,22 @@ STACKED_MQ.addEventListener("change", () => setGuideState(false));
 $("export-btn").addEventListener("click", exportNow);
 document.addEventListener("keydown", onKey);
 
+// Dismiss the loading splash screen (fade it out)
+function hideSplash() {
+  const splash = document.getElementById("app-loading");
+  if (splash) {
+    splash.classList.add("hidden");
+    // remove from DOM after transition so it doesn't block clicks
+    splash.addEventListener("transitionend", () => splash.remove(), { once: true });
+  }
+}
+
 // Initial application startup
 async function init() {
   loadGuide();
   const token = getToken();
   if (!token) {
+    hideSplash();
     showAuthScreen(false);
     return;
   }
@@ -914,6 +939,7 @@ async function init() {
   const r = await api("GET", "/api/auth/me");
   if (!r.ok || !r.data.user) {
     clearToken();
+    hideSplash();
     showAuthScreen(false);
     return;
   }
@@ -922,15 +948,17 @@ async function init() {
   S.selectedLanguages = S.user.languages || [];
 
   if (!S.selectedLanguages.length) {
-    // User logged in but hasn't picked languages yet
+    // User logged in but has not picked languages yet
+    hideSplash();
     await openProfileScreen(true);
+  } else if (window.location.hash === "#/profile") {
+    hideSplash();
+    await openProfileScreen(false);
   } else {
-    await loadState();
-    if (window.location.hash === "#/profile") {
-      await openProfileScreen(false);
-    } else {
-      showItems(false);
-    }
+    // Show workspace immediately, load items data in background
+    hideSplash();
+    showItems(false);
+    loadState();
   }
 }
 

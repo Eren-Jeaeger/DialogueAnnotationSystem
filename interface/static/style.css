@@ -655,3 +655,77 @@ textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3
   *, *::before, *::after { animation: none !important; transition: none !important; }
   #confetti { display: none; }
 }
+
+/* ---- App Loading Splash (shown immediately on page load, before JS resolves auth) ---- */
+#app-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  transition: opacity .2s ease, visibility .2s ease;
+}
+#app-loading.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+}
+.splash-logo {
+  width: min(50vw, 160px);
+  height: auto;
+  animation: float 4s ease-in-out infinite;
+}
+.splash-title {
+  font-size: var(--t-md);
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+  letter-spacing: -.01em;
+}
+.splash-spinner {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.splash-spinner span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: splashBounce 1.2s ease-in-out infinite;
+}
+.splash-spinner span:nth-child(2) { animation-delay: .2s; background: #7c3aed; }
+.splash-spinner span:nth-child(3) { animation-delay: .4s; background: #db2777; }
+@keyframes splashBounce {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+  40% { transform: scale(1); opacity: 1; }
+}
+
+/* ---- Auth submit button: loading state ---- */
+#auth-submit.loading {
+  opacity: 0.75;
+  pointer-events: none;
+  position: relative;
+  color: transparent;
+}
+#auth-submit.loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(255,255,255,.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .65s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
