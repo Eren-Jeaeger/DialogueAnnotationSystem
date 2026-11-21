@@ -20,9 +20,29 @@ const S = {
   cellCur: -1,
 };
 
+// Token & Session Storage Management
+function getToken() {
+  return sessionStorage.getItem("devset_jwt") || localStorage.getItem("devset_jwt");
+}
+
+function setToken(token, remember) {
+  if (remember) {
+    localStorage.setItem("devset_jwt", token);
+    sessionStorage.removeItem("devset_jwt");
+  } else {
+    sessionStorage.setItem("devset_jwt", token);
+    localStorage.removeItem("devset_jwt");
+  }
+}
+
+function clearToken() {
+  sessionStorage.removeItem("devset_jwt");
+  localStorage.removeItem("devset_jwt");
+}
+
 async function api(method, path, body) {
   const headers = { "Content-Type": "application/json" };
-  const token = localStorage.getItem("devset_jwt");
+  const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
   const r = await fetch(path, {
@@ -39,7 +59,7 @@ async function api(method, path, body) {
 
   // If unauthorized on protected endpoint, clear stale token
   if (r.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/signup") {
-    localStorage.removeItem("devset_jwt");
+    clearToken();
     S.user = null;
     showAuthScreen();
   }
@@ -430,16 +450,19 @@ async function exportNow() {
   st.title = st.textContent;
 }
 
-// ---- Screens Management ----
-function showAuthScreen() {
+// ---- Screens & Browser History Navigation ----
+function showAuthScreen(push = true) {
   $("auth-screen").hidden = false;
   $("profile-screen").hidden = true;
   $("item-screen").hidden = true;
   $("auth-error").textContent = "";
   $("auth-username").focus();
+  if (push && window.location.hash !== "#/login") {
+    history.replaceState({ screen: "auth" }, "", "#/login");
+  }
 }
 
-function showItems() {
+function showItems(push = true) {
   $("auth-screen").hidden = true;
   $("profile-screen").hidden = true;
   $("item-screen").hidden = false;
@@ -447,6 +470,13 @@ function showItems() {
   S.idx = n >= 0 ? n : 0;
   S.timerStart = Date.now();
   render();
+  if (push) {
+    if (window.location.hash === "#/profile") {
+      history.pushState({ screen: "items" }, "", "#/workspace");
+    } else if (window.location.hash !== "#/workspace") {
+      history.replaceState({ screen: "items" }, "", "#/workspace");
+    }
+  }
 }
 
 async function loadState() {
@@ -538,6 +568,7 @@ $("auth-form").addEventListener("submit", async (e) => {
   $("auth-error").textContent = "";
   const username = $("auth-username").value.trim();
   const password = $("auth-password").value;
+  const remember = $("auth-remember") ? $("auth-remember").checked : false;
   const endpoint = S.authMode === "login" ? "/api/auth/login" : "/api/auth/signup";
 
   const r = await api("POST", endpoint, { username, password });
@@ -546,26 +577,30 @@ $("auth-form").addEventListener("submit", async (e) => {
     return;
   }
 
-  localStorage.setItem("devset_jwt", r.data.token);
+  setToken(r.data.token, remember);
   S.user = r.data.user;
   S.selectedLanguages = S.user.languages || [];
 
   if (!S.selectedLanguages.length) {
     // New user or no languages selected yet -> choose languages in profile screen
-    await openProfileScreen();
+    await openProfileScreen(true);
   } else {
     // Returning user with saved languages -> straight to workspace
     await loadState();
-    showItems();
+    showItems(true);
   }
 });
 
 // ---- Profile Screen & Language Management Handlers ----
-async function openProfileScreen() {
+async function openProfileScreen(push = true) {
   $("auth-screen").hidden = true;
   $("item-screen").hidden = true;
   $("profile-screen").hidden = false;
   $("lang-error").textContent = "";
+
+  if (push && window.location.hash !== "#/profile") {
+    history.pushState({ screen: "profile" }, "", "#/profile");
+  }
 
   if (S.user) {
     const uname = S.user.username || "User";
@@ -664,23 +699,44 @@ $("lang-submit").addEventListener("click", async () => {
 
   await loadState();
   showToast("Language preferences saved!", false);
-  showItems();
+  showItems(true);
 });
 
 // Profile screen navigation
 if ($("profile-btn")) {
-  $("profile-btn").addEventListener("click", () => openProfileScreen());
+  $("profile-btn").addEventListener("click", () => openProfileScreen(true));
 }
 if ($("profile-back-btn")) {
-  $("profile-back-btn").addEventListener("click", () => showItems());
+  $("profile-back-btn").addEventListener("click", () => {
+    if (window.location.hash === "#/profile" && history.length > 1) {
+      history.back();
+    } else {
+      showItems(true);
+    }
+  });
 }
+
+// Browser Back / Return navigation handler
+window.addEventListener("popstate", () => {
+  const hash = window.location.hash;
+  if (!S.user) {
+    showAuthScreen(false);
+    return;
+  }
+  if (hash === "#/profile") {
+    openProfileScreen(false);
+  } else {
+    // When returning from profile, show items without extra history push
+    showItems(false);
+  }
+});
 
 // Logout
 $("logout-btn").addEventListener("click", () => {
-  localStorage.removeItem("devset_jwt");
+  clearToken();
   S.user = null;
   S.selectedLanguages = [];
-  showAuthScreen();
+  showAuthScreen(true);
 });
 
 // Other event listeners
@@ -703,16 +759,16 @@ document.addEventListener("keydown", onKey);
 // Initial application startup
 async function init() {
   loadGuide();
-  const token = localStorage.getItem("devset_jwt");
+  const token = getToken();
   if (!token) {
-    showAuthScreen();
+    showAuthScreen(false);
     return;
   }
 
   const r = await api("GET", "/api/auth/me");
   if (!r.ok || !r.data.user) {
-    localStorage.removeItem("devset_jwt");
-    showAuthScreen();
+    clearToken();
+    showAuthScreen(false);
     return;
   }
 
@@ -721,10 +777,14 @@ async function init() {
 
   if (!S.selectedLanguages.length) {
     // User logged in but hasn't picked languages yet
-    await openProfileScreen();
+    await openProfileScreen(true);
   } else {
     await loadState();
-    showItems();
+    if (window.location.hash === "#/profile") {
+      await openProfileScreen(false);
+    } else {
+      showItems(false);
+    }
   }
 }
 

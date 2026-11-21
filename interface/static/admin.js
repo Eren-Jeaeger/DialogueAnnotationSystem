@@ -3,9 +3,18 @@
 const $ = (id) => document.getElementById(id);
 
 // ── API helper ────────────────────────────────────────────────────────────────
+function getToken() {
+  return sessionStorage.getItem("devset_jwt") || localStorage.getItem("devset_jwt");
+}
+
+function clearToken() {
+  sessionStorage.removeItem("devset_jwt");
+  localStorage.removeItem("devset_jwt");
+}
+
 async function api(method, path, body) {
   const headers = { "Content-Type": "application/json" };
-  const token = localStorage.getItem("devset_jwt");
+  const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const r = await fetch(path, {
     method,
@@ -49,7 +58,7 @@ let totalItems = 0;
 
 // ── Logout ────────────────────────────────────────────────────────────────────
 $("admin-logout-btn").addEventListener("click", () => {
-  localStorage.removeItem("devset_jwt");
+  clearToken();
   window.location.href = "/";
 });
 
@@ -182,7 +191,7 @@ function renderTable() {
 
 // ── Download CSV Helper ───────────────────────────────────────────────────────
 async function downloadAdminCsv(url, filename) {
-  const token = localStorage.getItem("devset_jwt");
+  const token = getToken();
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   try {
     const res = await fetch(url, { headers });
@@ -262,7 +271,7 @@ $("refresh-btn").addEventListener("click", async () => {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 async function init() {
-  const token = localStorage.getItem("devset_jwt");
+  const token = getToken();
   if (!token) {
     window.location.href = "/";
     return;
@@ -271,7 +280,7 @@ async function init() {
   // Verify token and check admin
   const me = await api("GET", "/api/auth/me");
   if (!me.ok || !me.data.user) {
-    localStorage.removeItem("devset_jwt");
+    clearToken();
     window.location.href = "/";
     return;
   }

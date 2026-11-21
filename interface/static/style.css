@@ -117,6 +117,17 @@ code { background: #f1f5f9; color: var(--accent); padding: 2px 6px; border-radiu
   background: #ffffff; color: #0f172a; transition: border-color .15s, box-shadow .15s;
 }
 .input-field input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
+.auth-options-row {
+  display: flex; align-items: center; justify-content: flex-start;
+  margin: var(--s2) 0 var(--s1); text-align: left;
+}
+.remember-label {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: var(--t-sm); color: var(--text-muted); cursor: pointer; user-select: none;
+}
+.remember-label input[type="checkbox"] {
+  width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;
+}
 #auth-submit {
   min-height: 48px; padding: var(--s2) var(--s4); border: 0;
   border-radius: var(--r-card); font-weight: 700; cursor: pointer;
