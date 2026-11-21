@@ -65,24 +65,74 @@
   </div>
 </section>
 
-<section id="language-screen" hidden>
-  <div class="id-card lang-card">
-    <h1>Language Selection</h1>
-    <p class="sub">Which languages are you here for? Choose all that apply.</p>
-    
-    <div class="lang-toolbar">
-      <span id="lang-selected-summary" class="lang-count">0 selected</span>
-      <div class="lang-quick-actions">
-        <button id="lang-select-all" type="button" class="btn-subtle">Select all</button>
-        <button id="lang-clear-all" type="button" class="btn-subtle">Clear</button>
+<section id="profile-screen" hidden>
+  <div class="id-card profile-card">
+    <div class="profile-header-bar">
+      <button id="profile-back-btn" type="button" class="btn-subtle profile-back-btn">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+        Back to Workspace
+      </button>
+      <span class="profile-title">Annotator Profile</span>
+    </div>
+
+    <div class="profile-hero">
+      <div id="profile-large-avatar" class="profile-large-avatar">U</div>
+      <div class="profile-hero-details">
+        <h2 id="profile-username-heading">User</h2>
+        <div class="profile-badges">
+          <span id="profile-role-badge" class="badge-pill">Annotator</span>
+          <span id="profile-id-badge" class="badge-pill badge-muted">ID: -</span>
+        </div>
       </div>
     </div>
 
-    <div id="lang-grid" class="lang-grid" role="group" aria-label="Available languages"></div>
-    <p id="lang-error" class="err"></p>
+    <div class="profile-stats-row">
+      <div class="profile-stat-card">
+        <span class="stat-number" id="profile-session-count">0</span>
+        <span class="stat-label">This Session</span>
+      </div>
+      <div class="profile-stat-card">
+        <span class="stat-number" id="profile-total-count">0</span>
+        <span class="stat-label">Total Labelled</span>
+      </div>
+      <div class="profile-stat-card">
+        <span class="stat-number" id="profile-langs-count">0</span>
+        <span class="stat-label">Active Languages</span>
+      </div>
+    </div>
 
-    <div class="lang-footer">
-      <button id="lang-submit" type="button" class="primary-btn">Save & Continue to Workspace</button>
+    <div class="profile-section">
+      <div class="profile-section-title-row">
+        <div>
+          <h3>Annotation Languages</h3>
+          <p class="sub-text">Choose the languages you want to label. Your workspace will filter items to these languages.</p>
+        </div>
+        <div class="lang-quick-actions">
+          <button id="lang-select-all" type="button" class="btn-subtle">Select all</button>
+          <button id="lang-clear-all" type="button" class="btn-subtle">Clear</button>
+        </div>
+      </div>
+
+      <div class="lang-toolbar">
+        <span id="lang-selected-summary" class="lang-count">0 selected</span>
+      </div>
+
+      <div id="lang-grid" class="lang-grid" role="group" aria-label="Available languages"></div>
+      <p id="lang-error" class="err"></p>
+
+      <div class="profile-save-row">
+        <button id="lang-submit" type="button" class="primary-btn">Save Languages</button>
+      </div>
+    </div>
+
+    <div class="profile-footer-row">
+      <div id="profile-admin-link-wrapper" hidden>
+        <a href="/admin.html" class="btn-subtle admin-btn">🛡️ Admin Dashboard</a>
+      </div>
+      <button id="logout-btn" type="button" class="btn-subtle btn-danger">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><path fill-rule="evenodd" d="M3 3a1 1 0 00-1 1v12a1 1 0 102 0V4a1 1 0 00-1-1zm10.293 9.293a1 1 0 001.414 1.414l3-3a1 1 0 000-1.414l-3-3a1 1 0 10-1.414 1.414L14.586 9H7a1 1 0 100 2h7.586l-1.293 1.293z" clip-rule="evenodd"/></svg>
+        Log out
+      </button>
     </div>
   </div>
 </section>
@@ -95,17 +145,17 @@
       <span id="item-lang" class="chip"></span>
       <span class="chip">Label: <strong id="current-label">unlabelled</strong></span>
       <span id="save-status" role="status"></span>
-      <span id="session-chip" class="chip">Session: 0</span>
-      <span id="user-chip" class="chip">👤 <strong id="username-display">User</strong></span>
-      <button id="lang-chip" class="chip chip-btn" type="button" title="Change languages">🌐 <strong id="user-langs-display">Languages</strong></button>
-      <button id="logout-btn" class="btn-subtle" type="button">Log out</button>
       <button id="guideline-toggle" type="button" aria-controls="guideline-panel">Guideline (G)</button>
+      <button id="profile-btn" class="chip chip-btn profile-btn" type="button" title="User Profile & Settings" aria-label="User Profile">
+        <span class="avatar-dot" id="profile-avatar-initial">U</span>
+        <strong id="username-display">User</strong>
+        <span class="profile-arrow">▾</span>
+      </button>
     </header>
 
     <div id="lang-switch-bar" class="glass lang-switch-bar" hidden>
       <span class="lang-switch-label">Language:</span>
       <div id="lang-tabs" class="lang-tabs" role="tablist"></div>
-      <button id="manage-langs-btn" class="btn-subtle" type="button" title="Add or remove languages">⚙️ Manage</button>
     </div>
 
     <div id="stage">

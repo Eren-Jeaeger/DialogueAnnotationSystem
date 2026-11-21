@@ -99,7 +99,8 @@ function confetti() {
 
 function celebrate(before, after, total) {
   S.session += after - before;
-  $("session-chip").textContent = `Session: ${S.session}`;
+  if ($("session-chip")) $("session-chip").textContent = `Session: ${S.session}`;
+  if ($("profile-session-count")) $("profile-session-count").textContent = S.session;
   const m = L.milestoneCrossed(before, after, total);
   if (m !== null) {
     showToast(L.milestoneMessage(m, total), true);
@@ -296,11 +297,11 @@ function render() {
   }
 
   if (S.user) {
-    $("username-display").textContent = S.user.username;
-    const langs = S.selectedLanguages && S.selectedLanguages.length
-      ? S.selectedLanguages.map((l) => l.toUpperCase()).join(", ")
-      : "All";
-    $("user-langs-display").textContent = langs;
+    if ($("username-display")) $("username-display").textContent = S.user.username;
+    if ($("profile-avatar-initial")) {
+      const initial = (S.user.username || "U").charAt(0).toUpperCase();
+      $("profile-avatar-initial").textContent = initial;
+    }
   }
 
   scrollReplySoon();
@@ -432,7 +433,7 @@ async function exportNow() {
 // ---- Screens Management ----
 function showAuthScreen() {
   $("auth-screen").hidden = false;
-  $("language-screen").hidden = true;
+  $("profile-screen").hidden = true;
   $("item-screen").hidden = true;
   $("auth-error").textContent = "";
   $("auth-username").focus();
@@ -440,7 +441,7 @@ function showAuthScreen() {
 
 function showItems() {
   $("auth-screen").hidden = true;
-  $("language-screen").hidden = true;
+  $("profile-screen").hidden = true;
   $("item-screen").hidden = false;
   const n = L.nextUnlabelled(ids(), S.labels, -1);
   S.idx = n >= 0 ? n : 0;
@@ -550,8 +551,8 @@ $("auth-form").addEventListener("submit", async (e) => {
   S.selectedLanguages = S.user.languages || [];
 
   if (!S.selectedLanguages.length) {
-    // New user or no languages selected yet -> choose languages
-    await openLanguageScreen();
+    // New user or no languages selected yet -> choose languages in profile screen
+    await openProfileScreen();
   } else {
     // Returning user with saved languages -> straight to workspace
     await loadState();
@@ -559,14 +560,39 @@ $("auth-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---- Language Selection Screen & Handlers ----
-async function openLanguageScreen() {
+// ---- Profile Screen & Language Management Handlers ----
+async function openProfileScreen() {
   $("auth-screen").hidden = true;
   $("item-screen").hidden = true;
-  $("language-screen").hidden = false;
+  $("profile-screen").hidden = false;
   $("lang-error").textContent = "";
 
-  // Load available languages from API
+  if (S.user) {
+    const uname = S.user.username || "User";
+    const initial = uname.charAt(0).toUpperCase();
+    if ($("profile-large-avatar")) $("profile-large-avatar").textContent = initial;
+    if ($("profile-avatar-initial")) $("profile-avatar-initial").textContent = initial;
+    if ($("profile-username-heading")) $("profile-username-heading").textContent = uname;
+    if ($("profile-role-badge")) $("profile-role-badge").textContent = S.user.role === "admin" ? "Admin" : "Annotator";
+    if ($("profile-id-badge")) $("profile-id-badge").textContent = `ID: ${S.annotator || S.user.id || "-"}`;
+    if ($("profile-admin-link-wrapper")) {
+      $("profile-admin-link-wrapper").hidden = S.user.role !== "admin";
+    }
+  }
+
+  // Session and progress statistics
+  if ($("profile-session-count")) $("profile-session-count").textContent = S.session;
+  const allIds = S.rawItems.length ? S.rawItems.map((i) => i.item_id) : ids();
+  const totalDone = L.progress(allIds, S.labels).done;
+  if ($("profile-total-count")) $("profile-total-count").textContent = totalDone;
+  if ($("profile-langs-count")) $("profile-langs-count").textContent = S.selectedLanguages.length;
+
+  // If user has no languages selected (e.g. brand new user), hide back button so they pick languages first
+  if ($("profile-back-btn")) {
+    $("profile-back-btn").hidden = !S.selectedLanguages.length;
+  }
+
+  // Load available languages from API if not yet cached
   if (!S.availableLanguages.length) {
     const r = await api("GET", "/api/languages");
     S.availableLanguages = r.ok && r.data.available ? r.data.available : [];
@@ -637,13 +663,16 @@ $("lang-submit").addEventListener("click", async () => {
   if (S.user) S.user.languages = r.data.languages;
 
   await loadState();
+  showToast("Language preferences saved!", false);
   showItems();
 });
 
-// Topbar language chip opens language selection anytime
-$("lang-chip").addEventListener("click", () => openLanguageScreen());
-if ($("manage-langs-btn")) {
-  $("manage-langs-btn").addEventListener("click", () => openLanguageScreen());
+// Profile screen navigation
+if ($("profile-btn")) {
+  $("profile-btn").addEventListener("click", () => openProfileScreen());
+}
+if ($("profile-back-btn")) {
+  $("profile-back-btn").addEventListener("click", () => showItems());
 }
 
 // Logout
@@ -692,7 +721,7 @@ async function init() {
 
   if (!S.selectedLanguages.length) {
     // User logged in but hasn't picked languages yet
-    await openLanguageScreen();
+    await openProfileScreen();
   } else {
     await loadState();
     showItems();
