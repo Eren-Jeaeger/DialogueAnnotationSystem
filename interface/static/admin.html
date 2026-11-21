@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DevSetLabel — Admin</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+<!-- Animated backdrop -->
+<div id="backdrop" aria-hidden="true">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+</div>
+
+<div id="admin-app">
+  <!-- Top bar -->
+  <header id="admin-header">
+    <span id="admin-brand">🛡️ DevSetLabel Admin</span>
+    <div id="admin-header-right">
+      <span id="admin-user-chip" class="chip"></span>
+      <a href="/" id="back-btn" class="pill-btn">← Workspace</a>
+      <button id="admin-logout-btn" class="pill-btn danger">Logout</button>
+    </div>
+  </header>
+
+  <!-- Loading / error state -->
+  <div id="admin-loading" class="admin-center">Loading…</div>
+  <div id="admin-error" class="admin-center err" hidden></div>
+
+  <!-- Main content (hidden until loaded) -->
+  <main id="admin-main" hidden>
+
+    <!-- Summary cards -->
+    <section id="stat-cards">
+      <div class="stat-card">
+        <div class="stat-value" id="s-users">—</div>
+        <div class="stat-label">Total Users</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="s-items">—</div>
+        <div class="stat-label">Total Items</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="s-labelled">—</div>
+        <div class="stat-label">Total Labelled</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="s-pct">—</div>
+        <div class="stat-label">% Complete</div>
+      </div>
+      <div class="stat-card faithful-card">
+        <div class="stat-value" id="s-faithful">—</div>
+        <div class="stat-label">Faithful</div>
+      </div>
+      <div class="stat-card halluc-card">
+        <div class="stat-value" id="s-halluc">—</div>
+        <div class="stat-label">Hallucination</div>
+      </div>
+      <div class="stat-card uncertain-card">
+        <div class="stat-value" id="s-uncertain">—</div>
+        <div class="stat-label">Uncertain</div>
+      </div>
+    </section>
+
+    <!-- Users table -->
+    <section id="users-section">
+      <div class="section-header">
+        <h2 class="section-title">Annotators</h2>
+        <div style="display:flex;gap:var(--s2);align-items:center;">
+          <button id="export-all-btn" class="pill-btn">📥 Export All (CSV)</button>
+          <button id="refresh-btn" class="pill-btn">↻ Refresh</button>
+        </div>
+      </div>
+      <div id="table-wrap">
+        <table id="users-table">
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Languages</th>
+              <th>Labelled</th>
+              <th class="faithful-col">✓ Faithful</th>
+              <th class="halluc-col">✗ Halluc.</th>
+              <th class="uncertain-col">? Uncertain</th>
+              <th>Last Active</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody"></tbody>
+        </table>
+      </div>
+      <p id="table-empty" class="muted" hidden>No users found.</p>
+    </section>
+
+  </main>
+</div>
+
+<script src="/admin.js"></script>
+</body>
+</html>

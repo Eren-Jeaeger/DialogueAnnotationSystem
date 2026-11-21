@@ -1,0 +1,27 @@
+item_id,language,knowledge,history,reply
+TR-0001,en,"Paris, the capital, is large","Hi, how are you?
+Fine, thanks.
+Tell me, please","It is big, yes."
+TR-0002,en,"He said ""hello"" and then ""bye"".","Did he?
+Yes.
+Really?","Yes: ""really""."
+TR-0003,en,"line one
+line two
+
+line four",Any news?,Nothing at all.
+TR-0004,en,Plain fact.,"Hello
+Hi there
+What now?",Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. Long reply. 
+TR-0005,en,One turn only.,Just one question?,Just one answer.
+TR-0006,en,No history here.,,Reply without history.
+TR-0007,en,لاہور پاکستان کا ایک بڑا شہر ہے۔,"یہ کہاں ہے؟
+پاکستان میں۔
+کتنا بڑا؟",بہت بڑا۔
+TR-0008,en,Great 😀 job 🎉 family 👨‍👩‍👧,"Nice
+Thanks 😀",Party 🎉
+TR-0009,en,café ä ñ ź̂̃,"Combining?
+Yes.
+Show me",ö ü
+TR-0010,en,  =SUM(A1)  ,"  leading and trailing  
+ok
+  q  ",=SUM(A1)  

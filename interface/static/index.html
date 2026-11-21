@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevSetLabel</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-bubble" viewBox="0 0 64 64"><path d="M8 12h48a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H30l-12 10V48h-10a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><circle cx="20" cy="30" r="3" fill="currentColor"/><circle cx="32" cy="30" r="3" fill="currentColor"/><circle cx="44" cy="30" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-lens" viewBox="0 0 64 64"><circle cx="27" cy="27" r="16" fill="none" stroke="currentColor" stroke-width="4"/><path d="M39 39l18 18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M20 33l8 8 17-18" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-user" viewBox="0 0 32 32"><circle cx="16" cy="12" r="6" fill="currentColor"/><path d="M4 28c1-7 6-10 12-10s11 3 12 10z" fill="currentColor"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 32 32"><rect x="5" y="9" width="22" height="16" rx="5" fill="currentColor"/><circle cx="12" cy="17" r="2.6" fill="#0b1530"/><circle cx="20" cy="17" r="2.6" fill="#0b1530"/><path d="M16 9V4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="3.6" r="2" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<div id="backdrop" aria-hidden="true">
+  <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+  <svg class="motif m1"><use href="#i-bubble"/></svg>
+  <svg class="motif m2"><use href="#i-lens"/></svg>
+  <svg class="motif m3"><use href="#i-check"/></svg>
+  <svg class="motif m4"><use href="#i-bubble"/></svg>
+  <svg class="motif m5"><use href="#i-lens"/></svg>
+  <svg class="motif m6"><use href="#i-check"/></svg>
+</div>
+
+<section id="auth-screen" hidden>
+  <div class="id-card auth-card">
+    <svg class="hero" viewBox="0 0 220 150" role="img" aria-label="A magnifying glass over a chat bubble">
+      <path class="hero-bubble" d="M30 22h120a12 12 0 0 1 12 12v58a12 12 0 0 1-12 12H80l-30 24v-24H30a12 12 0 0 1-12-12V34a12 12 0 0 1 12-12z"/>
+      <rect x="40" y="42" width="84" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <rect x="40" y="60" width="104" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <rect x="40" y="78" width="60" height="8" rx="4" fill="#9fb4ea" opacity=".55"/>
+      <g class="hero-lens">
+        <circle cx="146" cy="82" r="34" fill="rgba(110,168,255,.18)" stroke="#6ea8ff" stroke-width="7"/>
+        <path d="M171 107l30 30" stroke="#6ea8ff" stroke-width="11" stroke-linecap="round"/>
+        <path d="M130 83l11 11 20-23" fill="none" stroke="#5fd69a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>
+    <h1>Hallucination Hunter</h1>
+    <p class="sub">Sign in or create an account to start labelling.</p>
+
+    <div class="auth-tabs" role="tablist">
+      <button id="tab-login" class="auth-tab active" type="button" role="tab" aria-selected="true">Log In</button>
+      <button id="tab-signup" class="auth-tab" type="button" role="tab" aria-selected="false">Sign Up</button>
+    </div>
+
+    <form id="auth-form">
+      <div class="input-field">
+        <input id="auth-username" autocomplete="username" maxlength="32" aria-label="Username" placeholder="Username (e.g. user1)" required>
+      </div>
+      <div class="input-field">
+        <input id="auth-password" type="password" autocomplete="current-password" aria-label="Password" placeholder="Password" required>
+      </div>
+      <button id="auth-submit" type="submit">Log In</button>
+    </form>
+    <p id="auth-error" class="err"></p>
+    <p class="auth-switch-note">
+      <span id="auth-switch-prompt">Don't have an account?</span>
+      <button id="auth-switch-btn" type="button" class="link-btn">Sign up here</button>
+    </p>
+  </div>
+</section>
+
+<section id="language-screen" hidden>
+  <div class="id-card lang-card">
+    <h1>Language Selection</h1>
+    <p class="sub">Which languages are you here for? Choose all that apply.</p>
+    
+    <div class="lang-toolbar">
+      <span id="lang-selected-summary" class="lang-count">0 selected</span>
+      <div class="lang-quick-actions">
+        <button id="lang-select-all" type="button" class="btn-subtle">Select all</button>
+        <button id="lang-clear-all" type="button" class="btn-subtle">Clear</button>
+      </div>
+    </div>
+
+    <div id="lang-grid" class="lang-grid" role="group" aria-label="Available languages"></div>
+    <p id="lang-error" class="err"></p>
+
+    <div class="lang-footer">
+      <button id="lang-submit" type="button" class="primary-btn">Save & Continue to Workspace</button>
+    </div>
+  </div>
+</section>
+
+<div id="item-screen" hidden>
+  <main id="main">
+    <header id="topbar" class="glass">
+      <span id="item-pos"></span>
+      <span id="item-id"></span>
+      <span id="item-lang" class="chip"></span>
+      <span class="chip">Label: <strong id="current-label">unlabelled</strong></span>
+      <span id="save-status" role="status"></span>
+      <span id="session-chip" class="chip">Session: 0</span>
+      <span id="user-chip" class="chip">👤 <strong id="username-display">User</strong></span>
+      <button id="lang-chip" class="chip chip-btn" type="button" title="Change languages">🌐 <strong id="user-langs-display">Languages</strong></button>
+      <button id="logout-btn" class="btn-subtle" type="button">Log out</button>
+      <button id="guideline-toggle" type="button" aria-controls="guideline-panel">Guideline (G)</button>
+    </header>
+
+    <div id="lang-switch-bar" class="glass lang-switch-bar" hidden>
+      <span class="lang-switch-label">Language:</span>
+      <div id="lang-tabs" class="lang-tabs" role="tablist"></div>
+      <button id="manage-langs-btn" class="btn-subtle" type="button" title="Add or remove languages">⚙️ Manage</button>
+    </div>
+
+    <div id="stage">
+      <section class="glass source"><h2>Source</h2><p id="knowledge" class="text"></p></section>
+      <section class="glass chat">
+        <h2>Conversation</h2>
+        <div id="history"></div>
+        <div class="reply-row">
+          <svg class="avatar bot" aria-hidden="true"><use href="#i-bot"/></svg>
+          <div class="reply-box">
+            <span class="tag">Reply to judge</span>
+            <p id="reply" class="text"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section id="actions" class="glass">
+    <div id="buttons">
+      <button class="label-btn" data-label="faithful" type="button"><kbd>1</kbd> faithful</button>
+      <button class="label-btn" data-label="hallucination" type="button"><kbd>2</kbd> hallucination</button>
+      <button class="label-btn" data-label="uncertain" type="button"><kbd>3</kbd> uncertain</button>
+    </div>
+    <textarea id="comment" rows="1" maxlength="2000" aria-label="Comment (optional)" placeholder="Optional comment · C to focus, Esc to leave"></textarea>
+    </section>
+
+    <section class="glass">
+      <div id="progress">
+        <div id="progress-bar"><div id="progress-fill"></div></div>
+        <span id="progress-text"></span>
+        <button id="export-btn" type="button">Export</button>
+      </div>
+      <div id="grid"></div>
+      <div id="export-status" role="status"></div>
+    </section>
+    <p id="keyhelp">Keys: 1 faithful, 2 hallucination, 3 uncertain, left/right previous/next, U next unlabelled, C comment, Esc leave comment, G guideline.</p>
+  </main>
+  <div id="guideline-panel">
+    <aside id="guide-left" class="glass guide" aria-label="Labelling rules"><button id="guide-back" type="button">Back to item (G)</button></aside>
+    <aside id="guide-right" class="glass guide" aria-label="Worked examples"></aside>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="confetti" aria-hidden="true"></div>
+<script src="/logic.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

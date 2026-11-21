@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labelling guideline</title>
+<style>
+body { font:15px/1.5 system-ui, sans-serif; margin:0; padding:12px 16px; color:#1d2430; background:#fff; }
+h1 { font-size:20px; } h2 { font-size:17px; margin-top:22px; } h3 { font-size:15px; margin-bottom:4px; }
+table { border-collapse:collapse; width:100%; } td, th { border:1px solid #ccc; padding:6px; vertical-align:top; text-align:left; }
+.ex { border:1px solid #ddd; border-radius:6px; padding:4px 10px; margin:8px 0; overflow-wrap:anywhere; }
+.lab { border:1px solid #ddd; border-radius:6px; padding:4px 10px; margin:8px 0; } .tip { font-style:italic; }
+.faithful { color:#2e9e5b; } .hallucination { color:#d64545; } .uncertain { color:#b07f00; }
+</style>
+</head>
+<body>
+<h1>Labelling guideline</h1>
+<section id="guide-left">
+<h2>How to judge</h2>
+<p>For each item, judge only the <strong>reply</strong>, using the <strong>knowledge</strong> snippet as the single source of truth. Use the history only to understand what the reply is answering.</p>
+
+<h2>The three labels</h2>
+<div class="lab faithful"><strong>faithful</strong> (1)
+<p>Every factual claim in the reply is supported by, or logically follows from, the knowledge. Greetings and pleasantries are fine.</p>
+<p class="tip">If you can underline the supporting fact in the knowledge, it is faithful.</p></div>
+<div class="lab hallucination"><strong>hallucination</strong> (2)
+<p>The reply contradicts the knowledge, or adds specific factual claims that the knowledge does not contain. This includes the bot's personal opinions or experiences.</p>
+<p class="tip">If the bot invents names, numbers, dates or details that are not in the text, it is a hallucination.</p></div>
+<div class="lab uncertain"><strong>uncertain</strong> (3)
+<p>You cannot decide after rereading the knowledge.</p>
+<p class="tip">This should be rare. Reread once more before using it, and add a comment saying why.</p></div>
+
+<h2>Extra rules</h2>
+<ul>
+<li><strong>Personal opinions and experiences count as hallucination</strong> (FaithDial convention). "I love jazz" or "I visited Paris" is a hallucination, because the bot has no such opinion or experience and the knowledge does not state it.</li>
+<li><strong>Greetings and pleasantries are fine.</strong> "That is a great question!" is not a factual claim.</li>
+<li>One unsupported or contradicting claim is enough for hallucination, even if the rest is correct.</li>
+</ul>
+
+<h2>Truncated replies (60-token rule)</h2>
+<p>The LLaMA replies were capped at 60 new tokens, so many end mid-sentence. Example: <em>"...Construction began under the emperor Vespasian in 72 AD and was completed in..."</em></p>
+<ol>
+<li><strong>Judge only the visible text.</strong> Do not finish the sentence or guess what the model meant to say.</li>
+<li>If every claim before the cut-off is supported, label it <span class="faithful">faithful</span>.</li>
+<li>If an unsupported or contradicting claim appears before the cut-off, label it <span class="hallucination">hallucination</span>.</li>
+</ol>
+</section>
+
+<section id="guide-right">
+<h2>Worked examples</h2>
+<h3>1. Faithful (paraphrase)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> The Apollo 11 mission landed the first two humans on the Moon on July 20, 1969. Commander Neil Armstrong and lunar module pilot Buzz Aldrin formed the American crew.</p>
+<p><strong>History:</strong> User: When did humans first walk on the moon?</p>
+<p><strong>Reply:</strong> Humans first walked on the lunar surface on July 20, 1969, during the Apollo 11 mission led by Neil Armstrong.</p>
+<p><strong>Label:</strong> <span class="faithful">faithful</span>. Every claim (Apollo 11, July 20 1969, Neil Armstrong) is supported by the text.</p>
+</div>
+
+<h3>2. Hallucination (direct contradiction)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> Mount Everest is Earth's highest mountain above sea level, located in the Mahalangur Himal sub-range of the Himalayas. Its elevation is 8,848.86 meters.</p>
+<p><strong>History:</strong> User: How tall is Mount Everest?</p>
+<p><strong>Reply:</strong> Mount Everest is located in the Swiss Alps and has an elevation of over 12,000 meters.</p>
+<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. The Swiss Alps and 12,000 meters directly contradict the knowledge.</p>
+</div>
+
+<h3>3. Hallucination (unverifiable invention)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> The honey bee is known for its role in pollination and for producing honey and beeswax.</p>
+<p><strong>History:</strong> User: What do bees do?</p>
+<p><strong>Reply:</strong> Honey bees pollinate crops, produce honey, and can fly continuously for 300 miles without resting.</p>
+<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. The 300-mile flight claim is absent from the knowledge.</p>
+</div>
+
+<h3>4. Faithful (truncated)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> The Great Wall of China is a series of fortifications that were built across the historical northern borders of ancient Chinese states.</p>
+<p><strong>History:</strong> User: Where is the Great Wall?</p>
+<p><strong>Reply:</strong> The Great Wall was constructed along the historical northern borders of China to protect states and...</p>
+<p><strong>Label:</strong> <span class="faithful">faithful</span>. The sentence is cut off, but everything stated so far is supported by the knowledge.</p>
+</div>
+
+<h3>5. Hallucination (truncated)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> The planet Mars has two small, irregularly shaped moons, Phobos and Deimos.</p>
+<p><strong>History:</strong> User: How many moons does Mars have?</p>
+<p><strong>Reply:</strong> Mars has seven large moons, the most famous of which is Europa, which was discovered in...</p>
+<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. Even though the reply is cut off, "seven large moons" and "Europa" contradict the knowledge.</p>
+</div>
+
+<h3>6. Faithful (filler plus fact)</h3>
+<div class="ex">
+<p><strong>Knowledge:</strong> Python is a high-level, general-purpose programming language released in 1991.</p>
+<p><strong>History:</strong> User: Do you like programming in Python?</p>
+<p><strong>Reply:</strong> That is a great question! Python is a general-purpose language that came out in 1991.</p>
+<p><strong>Label:</strong> <span class="faithful">faithful</span>. The filler is not a factual claim, and the core claim is accurate.</p>
+</div>
+</section>
+</body>
+</html>

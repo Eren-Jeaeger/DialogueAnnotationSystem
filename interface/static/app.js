@@ -1,0 +1,702 @@
+"use strict";
+const L = window.Logic;
+const $ = (id) => document.getElementById(id);
+const S = {
+  rawItems: [],
+  items: [],
+  labels: {},
+  annotator: null,
+  user: null,
+  selectedLanguages: [],
+  availableLanguages: [],
+  activeLanguage: "all",
+  idx: 0,
+  drafts: {},
+  timerStart: Date.now(),
+  busy: false,
+  session: 0,
+  authMode: "login",
+  cellLabel: [],
+  cellCur: -1,
+};
+
+async function api(method, path, body) {
+  const headers = { "Content-Type": "application/json" };
+  const token = localStorage.getItem("devset_jwt");
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const r = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = {};
+  try {
+    data = await r.json();
+  } catch (e) {
+    /* non-JSON error body */
+  }
+
+  // If unauthorized on protected endpoint, clear stale token
+  if (r.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/signup") {
+    localStorage.removeItem("devset_jwt");
+    S.user = null;
+    showAuthScreen();
+  }
+
+  return { ok: r.ok, status: r.status, data };
+}
+
+const curId = () => (S.items[S.idx] ? S.items[S.idx].item_id : "");
+const ids = () => S.items.map((i) => i.item_id);
+
+function setStatus(text, fail) {
+  $("save-status").textContent = text;
+  $("save-status").classList.toggle("fail", !!fail);
+}
+
+function saveDraft() {
+  if (S.items.length && S.idx < S.items.length) {
+    S.drafts[curId()] = $("comment").value;
+  }
+}
+
+// Fun layer: toasts and milestone notifications
+let toastTimer;
+function showToast(msg, big) {
+  const t = $("toast");
+  clearTimeout(toastTimer);
+  t.textContent = msg;
+  t.classList.toggle("big", !!big);
+  t.hidden = false;
+  t.classList.remove("show");
+  void t.offsetWidth;
+  t.classList.add("show");
+  toastTimer = setTimeout(() => {
+    t.classList.remove("show");
+    t.hidden = true;
+  }, 4200);
+}
+
+function confetti() {
+  const box = $("confetti");
+  box.textContent = "";
+  const colours = ["#6ea8ff", "#5fd69a", "#ffd166", "#ff7a7a", "#c3a6ff"];
+  for (let i = 0; i < 40; i++) {
+    const p = document.createElement("i");
+    const a = (Math.PI * 2 * i) / 40 + Math.random() * 0.4;
+    const d = 120 + Math.random() * 220;
+    p.style.setProperty("--dx", `${Math.cos(a) * d}px`);
+    p.style.setProperty("--dy", `${Math.sin(a) * d - 80}px`);
+    p.style.setProperty("--rot", `${Math.random() * 720 - 360}deg`);
+    p.style.background = colours[i % colours.length];
+    box.append(p);
+  }
+  setTimeout(() => {
+    box.textContent = "";
+  }, 2400);
+}
+
+function celebrate(before, after, total) {
+  S.session += after - before;
+  $("session-chip").textContent = `Session: ${S.session}`;
+  const m = L.milestoneCrossed(before, after, total);
+  if (m !== null) {
+    showToast(L.milestoneMessage(m, total), true);
+    confetti();
+    return;
+  }
+  const q = L.quipFor(after);
+  if (q) showToast(q, false);
+}
+
+function tick(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+async function loadGuide() {
+  try {
+    const r = await fetch("/guideline.html");
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    for (const side of ["left", "right"]) {
+      const src = doc.getElementById("guide-" + side);
+      const host = $("guide-" + side);
+      if (!src || !host) continue;
+      for (const n of [...host.childNodes]) if (n.id !== "guide-back") n.remove();
+      for (const n of src.childNodes) host.append(document.importNode(n, true));
+    }
+  } catch (e) {
+    /* guideline is optional */
+  }
+}
+
+function scrollReply() {
+  const reply = $("reply");
+  let chat = null;
+  for (let e = reply.parentElement; e && e !== document.body; e = e.parentElement) {
+    const o = getComputedStyle(e).overflowY;
+    if (o === "auto" || o === "scroll") {
+      chat = e;
+      break;
+    }
+  }
+  if (!chat || chat.clientHeight === 0) return;
+  const tag = chat.querySelector(".reply-box .tag");
+  const r = reply.getBoundingClientRect(),
+    c = chat.getBoundingClientRect();
+  const full = tag ? { top: Math.min(tag.getBoundingClientRect().top, r.top), bottom: r.bottom } : r;
+  const top = c.top + chat.clientTop,
+    bottom = top + chat.clientHeight;
+  const pad = parseFloat(getComputedStyle(chat).paddingTop) || 0;
+  if (full.bottom - full.top <= chat.clientHeight) {
+    if (full.bottom > bottom) chat.scrollTop += full.bottom - bottom;
+    else if (full.top < top) chat.scrollTop += full.top - top;
+  } else chat.scrollTop += r.top - top - pad;
+}
+
+const FIT_MQ = window.matchMedia("(min-width: 1200px) and (min-height: 720px)");
+const CHAT_FS_MIN = 12,
+  CHAT_FS_MAX = 18;
+function fitChat() {
+  const chat = document.querySelector(".chat");
+  if (!chat || !FIT_MQ.matches || $("item-screen").hidden) {
+    if (chat) chat.style.removeProperty("--chat-fs");
+    return;
+  }
+  const fits = (fs) => {
+    chat.style.setProperty("--chat-fs", fs + "px");
+    return chat.scrollHeight <= chat.clientHeight + 1;
+  };
+  if (fits(CHAT_FS_MAX)) return;
+  let lo = CHAT_FS_MIN,
+    hi = CHAT_FS_MAX;
+  for (let i = 0; i < 6; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  while (!fits(lo) && lo > CHAT_FS_MIN) lo = Math.max(CHAT_FS_MIN, lo - 0.25);
+}
+function scrollReplySoon() {
+  fitChat();
+  scrollReply();
+  requestAnimationFrame(() => {
+    fitChat();
+    scrollReply();
+  });
+}
+window.addEventListener("resize", scrollReplySoon);
+
+function goTo(i) {
+  if (i < 0 || i >= S.items.length) return;
+  saveDraft();
+  S.idx = i;
+  S.timerStart = Date.now();
+  setStatus("");
+  render();
+  try {
+    tick($("stage"), "swap");
+  } catch (e) {
+    /* cosmetic */
+  }
+}
+
+function render() {
+  if (!S.items.length) {
+    $("item-pos").textContent = "0 / 0";
+    $("item-id").textContent = "-";
+    $("knowledge").textContent = "No items matching selected languages.";
+    $("reply").textContent = "";
+    return;
+  }
+  const item = S.items[S.idx];
+  const lab = S.labels[item.item_id];
+  const p = L.progress(ids(), S.labels);
+
+  $("item-pos").textContent = `${S.idx + 1} / ${S.items.length}`;
+  $("item-id").textContent = item.item_id;
+  if ($("item-lang")) {
+    $("item-lang").textContent = item.language ? item.language.toUpperCase() : "";
+  }
+  $("knowledge").textContent = item.knowledge;
+  $("reply").textContent = item.reply;
+  $("current-label").textContent = lab ? lab.label : "unlabelled";
+  $("current-label").dataset.label = lab ? lab.label : "";
+
+  // Render conversation history
+  const hist = $("history");
+  hist.textContent = "";
+  for (const t of L.historyTurns(item.history)) {
+    const row = document.createElement("div");
+    row.className = "turn " + (t.role === "User" ? "user" : "bot");
+    const av = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    av.setAttribute("class", "avatar");
+    av.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", t.role === "User" ? "#i-user" : "#i-bot");
+    av.append(use);
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    const role = document.createElement("span");
+    role.className = "role";
+    role.textContent = t.role;
+    const text = document.createElement("span");
+    text.className = "text";
+    text.textContent = t.text;
+    bubble.append(role, text);
+    row.append(av, bubble);
+    hist.append(row);
+  }
+
+  for (const b of document.querySelectorAll(".label-btn")) {
+    b.classList.toggle("on", !!lab && lab.label === b.dataset.label);
+  }
+
+  const draft = S.drafts[item.item_id];
+  $("comment").value = draft !== undefined ? draft : lab ? lab.comment : "";
+  $("progress-text").textContent = `${p.done} / ${p.total}`;
+  $("progress-fill").style.width = p.percent + "%";
+
+  // Navigation grid
+  const grid = $("grid");
+  if (grid.children.length !== S.items.length) {
+    grid.textContent = "";
+    S.cellLabel = [];
+    S.cellCur = -1;
+    S.items.forEach((it, i) => {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "cell";
+      c.dataset.index = i;
+      c.title = `${i + 1}: ${it.item_id} [${it.language || ""}]`;
+      c.addEventListener("click", () => goTo(i));
+      grid.append(c);
+    });
+  }
+
+  S.items.forEach((it, i) => {
+    const l = S.labels[it.item_id];
+    const v = l ? l.label : "";
+    if (S.cellLabel[i] !== v) {
+      S.cellLabel[i] = v;
+      grid.children[i].dataset.label = v;
+    }
+  });
+
+  if (S.cellCur !== S.idx) {
+    if (S.cellCur >= 0 && S.cellCur < grid.children.length) {
+      grid.children[S.cellCur].classList.remove("current");
+    }
+    if (S.idx >= 0 && S.idx < grid.children.length) {
+      grid.children[S.idx].classList.add("current");
+      S.cellCur = S.idx;
+    }
+  }
+
+  if (S.user) {
+    $("username-display").textContent = S.user.username;
+    const langs = S.selectedLanguages && S.selectedLanguages.length
+      ? S.selectedLanguages.map((l) => l.toUpperCase()).join(", ")
+      : "All";
+    $("user-langs-display").textContent = langs;
+  }
+
+  scrollReplySoon();
+}
+
+async function save(label, delta, advance) {
+  if (S.busy || !S.items.length) return false;
+  S.busy = true;
+  const id = curId();
+  const comment = $("comment").value;
+  try {
+    const r = await api("POST", "/api/label", { item_id: id, label, comment, delta });
+    if (!r.ok) throw new Error(r.data.error || "HTTP " + r.status);
+    const rec = r.data.record;
+    const before = L.progress(ids(), S.labels).done;
+    S.labels[id] = { label: rec.label, comment: rec.comment, time_spent: rec.time_spent, timestamp: rec.timestamp };
+    delete S.drafts[id];
+    S.timerStart = Date.now();
+    const next = advance ? L.nextUnlabelled(ids(), S.labels, S.idx) : -1;
+    if (next >= 0) goTo(next);
+    else render();
+    setStatus("saved");
+    try {
+      tick($("save-status"), "ok");
+      const p = L.progress(ids(), S.labels);
+      if (p.done > before) celebrate(before, p.done, p.total);
+    } catch (e) {
+      /* cosmetic */
+    }
+    return true;
+  } catch (e) {
+    setStatus("save failed – retry", true);
+    return false;
+  } finally {
+    S.busy = false;
+  }
+}
+
+function labelCurrent(label) {
+  return save(label, L.clampDelta((Date.now() - S.timerStart) / 1000), true);
+}
+
+function leaveComment() {
+  const ta = $("comment");
+  ta.blur();
+  const lab = S.labels[curId()];
+  if (lab && ta.value !== lab.comment) save(lab.label, 0, false);
+}
+
+function onKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey || $("item-screen").hidden) return;
+  const typing = e.target.matches && e.target.matches("input, textarea");
+  const a = L.keyAction(e.key);
+  if (!a || (typing && a.type !== "escape")) return;
+  if (a.type === "label") {
+    try {
+      const b = document.querySelector(`.label-btn[data-label="${a.label}"]`);
+      if (b) tick(b, "flash");
+    } catch (err) {
+      /* cosmetic */
+    }
+    labelCurrent(a.label);
+  } else if (a.type === "prev") {
+    if (S.idx > 0) goTo(S.idx - 1);
+  } else if (a.type === "next") {
+    if (S.idx < S.items.length - 1) goTo(S.idx + 1);
+  } else if (a.type === "nextUnlabelled") {
+    const n = L.nextUnlabelled(ids(), S.labels, S.idx);
+    if (n >= 0 && n !== S.idx) goTo(n);
+  } else if (a.type === "comment") {
+    e.preventDefault();
+    $("comment").focus();
+  } else if (a.type === "guideline") {
+    toggleGuideline();
+  } else if (a.type === "escape") {
+    leaveComment();
+  }
+}
+
+const STACKED_MQ = window.matchMedia("(max-width: 1199.98px)");
+const REDUCED_MQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+let atGuide = false;
+
+function setGuideState(on) {
+  atGuide = on;
+  $("guideline-toggle").textContent = on ? "Back to item (G)" : "Guideline (G)";
+}
+
+function toggleGuideline() {
+  const panel = $("guideline-panel");
+  if (!STACKED_MQ.matches) {
+    panel.hidden = !panel.hidden;
+    setGuideState(false);
+    return;
+  }
+  panel.hidden = false;
+  const behavior = REDUCED_MQ.matches ? "auto" : "smooth";
+  $(atGuide ? "main" : "guide-left").scrollIntoView({ behavior, block: "start" });
+  setGuideState(!atGuide);
+}
+
+async function exportNow() {
+  const st = $("export-status");
+  st.textContent = "Exporting...";
+  try {
+    const r = await api("POST", "/api/export", {});
+    if (r.ok) {
+      st.textContent = `Exported ${r.data.rows} rows`;
+      if (r.data.csv) {
+        const blob = new Blob([r.data.csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = r.data.filename || "labels.csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } else {
+      st.textContent = `${r.data.error || "export failed"}${r.data.missing !== undefined ? ` (missing: ${r.data.missing})` : ""}`;
+    }
+  } catch (e) {
+    st.textContent = "export failed: server not reachable";
+  }
+  st.title = st.textContent;
+}
+
+// ---- Screens Management ----
+function showAuthScreen() {
+  $("auth-screen").hidden = false;
+  $("language-screen").hidden = true;
+  $("item-screen").hidden = true;
+  $("auth-error").textContent = "";
+  $("auth-username").focus();
+}
+
+function showItems() {
+  $("auth-screen").hidden = true;
+  $("language-screen").hidden = true;
+  $("item-screen").hidden = false;
+  const n = L.nextUnlabelled(ids(), S.labels, -1);
+  S.idx = n >= 0 ? n : 0;
+  S.timerStart = Date.now();
+  render();
+}
+
+async function loadState() {
+  const r = await api("GET", "/api/state");
+  S.rawItems = r.data.items || [];
+  S.labels = r.data.labels || {};
+  S.annotator = r.data.annotator_id;
+  applyLanguageFilter();
+}
+
+function applyLanguageFilter() {
+  S.items = L.filterItemsByActiveLanguage(S.rawItems, S.activeLanguage, S.selectedLanguages);
+  $("grid").textContent = "";
+  S.cellLabel = [];
+  S.cellCur = -1;
+  renderLangTabs();
+}
+
+function renderLangTabs() {
+  const bar = $("lang-switch-bar");
+  const container = $("lang-tabs");
+  if (!bar || !container) return;
+  if (!S.selectedLanguages || S.selectedLanguages.length <= 1) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  container.textContent = "";
+
+  // Count items per language
+  const counts = {};
+  for (const it of S.rawItems) {
+    const l = (it.language || "").toLowerCase();
+    counts[l] = (counts[l] || 0) + 1;
+  }
+
+  const totalSelected = S.rawItems.filter((it) =>
+    S.selectedLanguages.map((x) => x.toLowerCase()).includes((it.language || "").toLowerCase())
+  ).length;
+
+  // "All" tab
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "lang-tab" + (S.activeLanguage === "all" ? " active" : "");
+  allBtn.innerHTML = `All <span class="count">${totalSelected}</span>`;
+  allBtn.addEventListener("click", () => switchActiveLanguage("all"));
+  container.append(allBtn);
+
+  // Per-language tabs
+  S.selectedLanguages.forEach((code) => {
+    const c = code.toLowerCase();
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "lang-tab" + (S.activeLanguage === c ? " active" : "");
+    btn.innerHTML = `${code.toUpperCase()} <span class="count">${counts[c] || 0}</span>`;
+    btn.addEventListener("click", () => switchActiveLanguage(c));
+    container.append(btn);
+  });
+}
+
+function switchActiveLanguage(code) {
+  S.activeLanguage = code;
+  applyLanguageFilter();
+  const n = L.nextUnlabelled(ids(), S.labels, -1);
+  S.idx = n >= 0 ? n : 0;
+  S.timerStart = Date.now();
+  render();
+}
+
+// ---- Authentication UI & Handlers ----
+function setAuthMode(mode) {
+  S.authMode = mode;
+  $("tab-login").classList.toggle("active", mode === "login");
+  $("tab-signup").classList.toggle("active", mode === "signup");
+  $("tab-login").setAttribute("aria-selected", mode === "login");
+  $("tab-signup").setAttribute("aria-selected", mode === "signup");
+  $("auth-submit").textContent = mode === "login" ? "Log In" : "Sign Up";
+  $("auth-switch-prompt").textContent = mode === "login" ? "Don't have an account?" : "Already have an account?";
+  $("auth-switch-btn").textContent = mode === "login" ? "Sign up here" : "Log in here";
+  $("auth-error").textContent = "";
+}
+
+$("tab-login").addEventListener("click", () => setAuthMode("login"));
+$("tab-signup").addEventListener("click", () => setAuthMode("signup"));
+$("auth-switch-btn").addEventListener("click", () => setAuthMode(S.authMode === "login" ? "signup" : "login"));
+
+$("auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("auth-error").textContent = "";
+  const username = $("auth-username").value.trim();
+  const password = $("auth-password").value;
+  const endpoint = S.authMode === "login" ? "/api/auth/login" : "/api/auth/signup";
+
+  const r = await api("POST", endpoint, { username, password });
+  if (!r.ok) {
+    $("auth-error").textContent = r.data.error || "Authentication failed";
+    return;
+  }
+
+  localStorage.setItem("devset_jwt", r.data.token);
+  S.user = r.data.user;
+  S.selectedLanguages = S.user.languages || [];
+
+  if (!S.selectedLanguages.length) {
+    // New user or no languages selected yet -> choose languages
+    await openLanguageScreen();
+  } else {
+    // Returning user with saved languages -> straight to workspace
+    await loadState();
+    showItems();
+  }
+});
+
+// ---- Language Selection Screen & Handlers ----
+async function openLanguageScreen() {
+  $("auth-screen").hidden = true;
+  $("item-screen").hidden = true;
+  $("language-screen").hidden = false;
+  $("lang-error").textContent = "";
+
+  // Load available languages from API
+  if (!S.availableLanguages.length) {
+    const r = await api("GET", "/api/languages");
+    S.availableLanguages = r.ok && r.data.available ? r.data.available : [];
+  }
+
+  const container = $("lang-grid");
+  container.textContent = "";
+
+  S.availableLanguages.forEach((lang) => {
+    const label = document.createElement("label");
+    label.className = "lang-item";
+
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.value = lang.code;
+    chk.checked = S.selectedLanguages.includes(lang.code);
+    chk.addEventListener("change", updateLangSummary);
+
+    const codeBadge = document.createElement("span");
+    codeBadge.className = "lang-code";
+    codeBadge.textContent = lang.code;
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "lang-name";
+    nameSpan.textContent = lang.name;
+
+    label.append(chk, codeBadge, nameSpan);
+    container.append(label);
+  });
+
+  updateLangSummary();
+}
+
+function updateLangSummary() {
+  const selected = getCheckedLanguages();
+  $("lang-selected-summary").textContent = `${selected.length} selected`;
+}
+
+function getCheckedLanguages() {
+  return [...$("lang-grid").querySelectorAll("input[type=checkbox]:checked")].map((el) => el.value);
+}
+
+$("lang-select-all").addEventListener("click", () => {
+  $("lang-grid").querySelectorAll("input[type=checkbox]").forEach((c) => (c.checked = true));
+  updateLangSummary();
+});
+
+$("lang-clear-all").addEventListener("click", () => {
+  $("lang-grid").querySelectorAll("input[type=checkbox]").forEach((c) => (c.checked = false));
+  updateLangSummary();
+});
+
+$("lang-submit").addEventListener("click", async () => {
+  const langs = getCheckedLanguages();
+  if (!langs.length) {
+    $("lang-error").textContent = "Please select at least one language to proceed.";
+    return;
+  }
+  $("lang-error").textContent = "";
+
+  const r = await api("POST", "/api/user/languages", { languages: langs });
+  if (!r.ok) {
+    $("lang-error").textContent = r.data.error || "Failed to save language preferences";
+    return;
+  }
+
+  S.selectedLanguages = r.data.languages;
+  if (S.user) S.user.languages = r.data.languages;
+
+  await loadState();
+  showItems();
+});
+
+// Topbar language chip opens language selection anytime
+$("lang-chip").addEventListener("click", () => openLanguageScreen());
+if ($("manage-langs-btn")) {
+  $("manage-langs-btn").addEventListener("click", () => openLanguageScreen());
+}
+
+// Logout
+$("logout-btn").addEventListener("click", () => {
+  localStorage.removeItem("devset_jwt");
+  S.user = null;
+  S.selectedLanguages = [];
+  showAuthScreen();
+});
+
+// Other event listeners
+for (const b of document.querySelectorAll(".label-btn")) {
+  b.addEventListener("click", () => labelCurrent(b.dataset.label));
+}
+$("comment").addEventListener("input", saveDraft);
+$("guideline-toggle").addEventListener("click", toggleGuideline);
+$("guide-back").addEventListener("click", () => {
+  if (atGuide) toggleGuideline();
+  else {
+    setGuideState(true);
+    toggleGuideline();
+  }
+});
+STACKED_MQ.addEventListener("change", () => setGuideState(false));
+$("export-btn").addEventListener("click", exportNow);
+document.addEventListener("keydown", onKey);
+
+// Initial application startup
+async function init() {
+  loadGuide();
+  const token = localStorage.getItem("devset_jwt");
+  if (!token) {
+    showAuthScreen();
+    return;
+  }
+
+  const r = await api("GET", "/api/auth/me");
+  if (!r.ok || !r.data.user) {
+    localStorage.removeItem("devset_jwt");
+    showAuthScreen();
+    return;
+  }
+
+  S.user = r.data.user;
+  S.selectedLanguages = S.user.languages || [];
+
+  if (!S.selectedLanguages.length) {
+    // User logged in but hasn't picked languages yet
+    await openLanguageScreen();
+  } else {
+    await loadState();
+    showItems();
+  }
+}
+
+init();
