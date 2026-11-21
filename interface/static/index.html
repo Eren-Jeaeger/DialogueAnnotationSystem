@@ -212,7 +212,20 @@
       <button class="label-btn" data-label="hallucination" type="button"><kbd>2</kbd> hallucination</button>
       <button class="label-btn" data-label="uncertain" type="button"><kbd>3</kbd> uncertain</button>
     </div>
+    <div class="decision-hint-row">
+      <span class="hint-pill">💡 <strong>Tiebreaker:</strong> If torn &rarr; label <em>hallucination (2)</em>. Reserve <em>uncertain (3)</em> for ambiguous snippets.</span>
+    </div>
     <textarea id="comment" rows="1" maxlength="2000" aria-label="Comment (optional)" placeholder="Optional comment · C to focus, Esc to leave"></textarea>
+    <div id="comment-tags" class="comment-tags" role="toolbar" aria-label="Quick comment tags">
+      <span class="tags-label">Quick tags:</span>
+      <button type="button" class="tag-chip" data-tag="outside fact">outside fact</button>
+      <button type="button" class="tag-chip" data-tag="intensifier">intensifier</button>
+      <button type="button" class="tag-chip" data-tag="topic opinion">topic opinion</button>
+      <button type="button" class="tag-chip" data-tag="new date/number">date/number</button>
+      <button type="button" class="tag-chip" data-tag="cause/origin">cause/origin</button>
+      <button type="button" class="tag-chip" data-tag="generic">generic</button>
+      <button type="button" class="tag-chip" data-tag="ambiguous snippet">ambiguous snippet</button>
+    </div>
     </section>
 
     <section class="glass">

@@ -903,6 +903,21 @@ $("logout-btn").addEventListener("click", () => {
 for (const b of document.querySelectorAll(".label-btn")) {
   b.addEventListener("click", () => labelCurrent(b.dataset.label));
 }
+for (const chip of document.querySelectorAll(".tag-chip")) {
+  chip.addEventListener("click", () => {
+    const tag = chip.dataset.tag;
+    if (!tag) return;
+    const txt = $("comment");
+    const val = txt.value.trim();
+    if (val.length > 0) {
+      txt.value = val + " · " + tag;
+    } else {
+      txt.value = tag;
+    }
+    saveDraft();
+    txt.focus();
+  });
+}
 $("comment").addEventListener("input", saveDraft);
 $("guideline-toggle").addEventListener("click", toggleGuideline);
 $("guide-back").addEventListener("click", () => {

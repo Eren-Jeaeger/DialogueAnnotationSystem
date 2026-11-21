@@ -684,6 +684,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, jwtMgr=None, labelStore=None):
+    if callable(host) and clock == time.time:
+        clock, host = host, "127.0.0.1"
     dataDir = Path(dataDir)
     items, sha = loadSheet(dataDir / "dev_en.csv")
     store = LabelStore(dataDir, items, sha, clock)
