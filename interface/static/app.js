@@ -81,11 +81,11 @@ function showToast(msg, big) {
 function confetti() {
   const box = $("confetti");
   box.textContent = "";
-  const colours = ["#6ea8ff", "#5fd69a", "#ffd166", "#ff7a7a", "#c3a6ff"];
-  for (let i = 0; i < 40; i++) {
+  const colours = ["#2563eb", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#f97316"];
+  for (let i = 0; i < 48; i++) {
     const p = document.createElement("i");
-    const a = (Math.PI * 2 * i) / 40 + Math.random() * 0.4;
-    const d = 120 + Math.random() * 220;
+    const a = (Math.PI * 2 * i) / 48 + Math.random() * 0.4;
+    const d = 130 + Math.random() * 240;
     p.style.setProperty("--dx", `${Math.cos(a) * d}px`);
     p.style.setProperty("--dy", `${Math.sin(a) * d - 80}px`);
     p.style.setProperty("--rot", `${Math.random() * 720 - 360}deg`);
