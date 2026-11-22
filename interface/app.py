@@ -834,18 +834,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
 
 
+def _clean_bind_host(raw_host: str) -> str:
+    """Sanitize bind host for cloud container environments. URLs/domains fallback to 0.0.0.0."""
+    if not raw_host:
+        return "127.0.0.1"
+    h = str(raw_host).strip()
+    # Strip scheme/path if user accidentally supplied a full URL
+    h = re.sub(r"^https?://", "", h).split("/")[0].split(":")[0].strip()
+    is_cloud = bool("PORT" in os.environ or "RAILWAY_ENVIRONMENT" in os.environ or "RENDER" in os.environ)
+    if is_cloud:
+        # In cloud environments, any non-localhost host must bind to 0.0.0.0
+        if h not in ("127.0.0.1", "localhost"):
+            return "0.0.0.0"
+    return h or "127.0.0.1"
+
+
 def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, jwtMgr=None, labelStore=None):
     if callable(host) and clock == time.time:
         clock, host = host, "127.0.0.1"
+    bind_host = _clean_bind_host(host)
     dataDir = Path(dataDir)
     items, devItems, sha = loadSheets(dataDir)
     store = LabelStore(dataDir, devItems, sha, clock)
     try:
-        srv = Server((host, port), Handler)
+        srv = Server((bind_host, port), Handler)
     except OSError:
-        if not port:
+        if bind_host != "0.0.0.0":
+            try:
+                srv = Server(("0.0.0.0", port), Handler)
+            except OSError:
+                if not port:
+                    raise
+                srv = Server(("0.0.0.0", 0), Handler)
+        elif not port:
             raise
-        srv = Server((host, 0), Handler)
+        else:
+            srv = Server((bind_host, 0), Handler)
     srv.dataDir, srv.items, srv.sha, srv.store, srv.clock = dataDir, items, sha, store, clock
     srv.devItems = devItems
     srv.authDb = authDb if authDb is not None else get_auth_db(dataDir / "users.db")
@@ -868,7 +892,8 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
     # Automatically bind 0.0.0.0 in cloud environments (Railway, Render, etc.), 127.0.0.1 for local
     default_host = "0.0.0.0" if ("PORT" in os.environ or "RENDER" in os.environ or "RAILWAY_ENVIRONMENT" in os.environ) else "127.0.0.1"
-    ap.add_argument("--host", default=os.environ.get("HOST", default_host))
+    raw_host = os.environ.get("HOST", default_host)
+    ap.add_argument("--host", default=_clean_bind_host(raw_host))
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--make-admin", metavar="USERNAME", help="Grant admin to this user then exit")
     ap.add_argument("--ping-db", action="store_true", help="Ping the database once to check connectivity then exit")
