@@ -866,8 +866,8 @@ def main(argv=None):
     ap.add_argument("--data", default=str(HERE.parent / "data"))
     # PORT env var is set by Render/Railway (and other PaaS); --port overrides it; fallback 8765 for local
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
-    # Automatically bind 0.0.0.0 in cloud environments (Render, Railway, etc.), 127.0.0.1 for local
-    default_host = "0.0.0.0" if ("PORT" in os.environ or "RENDER" in os.environ) else "127.0.0.1"
+    # Automatically bind 0.0.0.0 in cloud environments (Railway, Render, etc.), 127.0.0.1 for local
+    default_host = "0.0.0.0" if ("PORT" in os.environ or "RENDER" in os.environ or "RAILWAY_ENVIRONMENT" in os.environ) else "127.0.0.1"
     ap.add_argument("--host", default=os.environ.get("HOST", default_host))
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--make-admin", metavar="USERNAME", help="Grant admin to this user then exit")
