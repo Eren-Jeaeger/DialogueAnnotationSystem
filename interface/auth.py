@@ -19,7 +19,7 @@ try:
 except ImportError:
     pass
 
-# Fixed set of 11 supported languages with English and native names
+# Fixed set of 12 supported languages with English and native names
 DEFAULT_LANGUAGES = [
     {"code": "ur", "name": "Urdu (اردو)"},
     {"code": "hi", "name": "Hindi (हिन्दी)"},
@@ -32,6 +32,7 @@ DEFAULT_LANGUAGES = [
     {"code": "ar", "name": "Arabic (العربية)"},
     {"code": "ne", "name": "Nepali (नेपाली)"},
     {"code": "hr", "name": "Croatian (Hrvatski)"},
+    {"code": "nl", "name": "Dutch (Nederlands)"},
 ]
 
 

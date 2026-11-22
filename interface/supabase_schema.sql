@@ -19,14 +19,14 @@ ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFA
 -- Case-insensitive index for fast username lookups
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON public.users (LOWER(username));
 
--- 2. Create the fixed languages reference table (11 canonical languages)
+-- 2. Create the fixed languages reference table (12 canonical languages)
 CREATE TABLE IF NOT EXISTS public.languages (
     code        TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
     native_name TEXT NOT NULL
 );
 
--- Seed / update the 11 supported languages
+-- Seed / update the 12 supported languages
 INSERT INTO public.languages (code, name, native_name) VALUES
     ('ur', 'Urdu', 'اردو'),
     ('hi', 'Hindi', 'हिन्दी'),
@@ -38,7 +38,8 @@ INSERT INTO public.languages (code, name, native_name) VALUES
     ('es', 'Spanish', 'Español'),
     ('ar', 'Arabic', 'العربية'),
     ('ne', 'Nepali', 'नेपाली'),
-    ('hr', 'Croatian', 'Hrvatski')
+    ('hr', 'Croatian', 'Hrvatski'),
+    ('nl', 'Dutch', 'Nederlands')
 ON CONFLICT (code) DO UPDATE 
 SET name = EXCLUDED.name, 
     native_name = EXCLUDED.native_name;
