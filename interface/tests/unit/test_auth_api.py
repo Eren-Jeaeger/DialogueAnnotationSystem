@@ -94,7 +94,7 @@ def test_api_languages_endpoint(mock_server):
     codes = [l["code"] for l in data["available"]]
     assert "en" in codes
     assert "es" in codes
-    assert "fr" in codes
+    assert "ur" in codes
 
 
 def test_api_signup_and_login_flow(mock_server):

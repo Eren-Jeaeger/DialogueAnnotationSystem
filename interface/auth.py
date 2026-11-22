@@ -19,20 +19,19 @@ try:
 except ImportError:
     pass
 
-# Default supported languages with English and native names
+# Fixed set of 11 supported languages with English and native names
 DEFAULT_LANGUAGES = [
-    {"code": "en", "name": "English"},
-    {"code": "es", "name": "Spanish (Español)"},
-    {"code": "fr", "name": "French (Français)"},
-    {"code": "de", "name": "German (Deutsch)"},
-    {"code": "zh", "name": "Chinese (中文)"},
-    {"code": "ar", "name": "Arabic (العربية)"},
-    {"code": "hi", "name": "Hindi (हिन्दी)"},
     {"code": "ur", "name": "Urdu (اردو)"},
-    {"code": "ja", "name": "Japanese (日本語)"},
-    {"code": "ru", "name": "Russian (Русский)"},
-    {"code": "pt", "name": "Portuguese (Português)"},
-    {"code": "it", "name": "Italian (Italiano)"},
+    {"code": "hi", "name": "Hindi (हिन्दी)"},
+    {"code": "bn", "name": "Bengali (বাংলা)"},
+    {"code": "de", "name": "German (Deutsch)"},
+    {"code": "en", "name": "English"},
+    {"code": "pl", "name": "Polish (Polski)"},
+    {"code": "fi", "name": "Finnish (Suomi)"},
+    {"code": "es", "name": "Spanish (Español)"},
+    {"code": "ar", "name": "Arabic (العربية)"},
+    {"code": "ne", "name": "Nepali (नेपाली)"},
+    {"code": "hr", "name": "Croatian (Hrvatski)"},
 ]
 
 
