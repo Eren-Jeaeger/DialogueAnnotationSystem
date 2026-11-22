@@ -16,6 +16,7 @@ const S = {
   busy: false,
   session: 0,
   authMode: "login",
+  consentVersion: null,
   cellLabel: [],
   cellCur: -1,
 };
@@ -73,6 +74,25 @@ const ids = () => S.items.map((i) => i.item_id);
 function setStatus(text, fail) {
   $("save-status").textContent = text;
   $("save-status").classList.toggle("fail", !!fail);
+  $("save-status").classList.remove("warn");
+}
+
+// Supabase may lag behind: keep warning and re-check every 15 s until the server's queue is empty
+let pendingPoll = null;
+function showSync(synced, pending) {
+  const s = L.saveStatus(synced, pending);
+  setStatus(s.text);
+  $("save-status").classList.toggle("warn", s.cls === "warn");
+  if (s.cls === "ok") {
+    try { tick($("save-status"), "ok"); } catch (_) {}
+    clearInterval(pendingPoll);
+    pendingPoll = null;
+  } else if (!pendingPoll) {
+    pendingPoll = setInterval(async () => {
+      const r = await api("GET", "/api/state");
+      if (r.ok && pendingSavesCount === 0) showSync(true, r.data.pending);
+    }, 15000);
+  }
 }
 
 function saveDraft() {
@@ -141,13 +161,11 @@ async function loadGuide() {
   try {
     const r = await fetch("/guideline.html");
     const doc = new DOMParser().parseFromString(await r.text(), "text/html");
-    for (const side of ["left", "right"]) {
-      const src = doc.getElementById("guide-" + side);
-      const host = $("guide-" + side);
-      if (!src || !host) continue;
-      for (const n of [...host.childNodes]) if (n.id !== "guide-back") n.remove();
-      for (const n of src.childNodes) host.append(document.importNode(n, true));
-    }
+    const src = doc.querySelector("section#guide");
+    const host = $("guide");
+    if (!src || !host) return;
+    for (const n of [...host.childNodes]) if (n.id !== "guide-back") n.remove();
+    for (const n of src.childNodes) host.append(document.importNode(n, true));
   } catch (e) {
     /* guideline is optional */
   }
@@ -385,8 +403,7 @@ async function dispatchBackgroundSave(id, label, comment, delta, retries = 2) {
 
     pendingSavesCount = Math.max(0, pendingSavesCount - 1);
     if (pendingSavesCount === 0) {
-      setStatus("saved");
-      try { tick($("save-status"), "ok"); } catch (_) {}
+      showSync(r.data.synced !== false, r.data.pending);
     } else {
       setStatus(`saving (${pendingSavesCount})...`);
     }
@@ -460,7 +477,7 @@ function toggleGuideline() {
   }
   panel.hidden = false;
   const behavior = REDUCED_MQ.matches ? "auto" : "smooth";
-  $(atGuide ? "main" : "guide-left").scrollIntoView({ behavior, block: "start" });
+  $(atGuide ? "main" : "guide").scrollIntoView({ behavior, block: "start" });
   setGuideState(!atGuide);
 }
 
@@ -590,6 +607,7 @@ async function exportNow() {
 
 // ---- Screens & Browser History Navigation ----
 function showAuthScreen(push = true) {
+  $("consent-screen").hidden = true;
   $("auth-screen").hidden = false;
   $("profile-screen").hidden = true;
   $("item-screen").hidden = true;
@@ -601,6 +619,7 @@ function showAuthScreen(push = true) {
 }
 
 function showItems(push = true) {
+  $("consent-screen").hidden = true;
   $("auth-screen").hidden = true;
   $("profile-screen").hidden = true;
   $("item-screen").hidden = false;
@@ -619,6 +638,12 @@ function showItems(push = true) {
 
 async function loadState() {
   const r = await api("GET", "/api/state");
+  if (r.status === 503) {
+    // never show an empty workspace for a storage outage: it would invite relabelling
+    setStatus(r.data.error || "storage unavailable, try again", true);
+    showToast("Can't reach the label storage right now. Please reload in a minute; nothing is lost.", false);
+    return;
+  }
   S.rawItems = r.data.items || [];
   S.labels = r.data.labels || {};
   S.annotator = r.data.annotator_id;
@@ -627,6 +652,7 @@ async function loadState() {
   S.idx = n >= 0 ? n : 0;
   S.timerStart = Date.now();
   render();
+  if (r.data.pending > 0) showSync(true, r.data.pending);
 }
 
 function applyLanguageFilter() {
@@ -648,15 +674,15 @@ function renderLangTabs() {
   bar.hidden = false;
   container.textContent = "";
 
-  // Count items per language
+  // Count items per chosen language with the same rule as the filter ("en" also counts en_dev/en_pilot)
   const counts = {};
-  for (const it of S.rawItems) {
-    const l = (it.language || "").toLowerCase();
-    counts[l] = (counts[l] || 0) + 1;
+  for (const code of S.selectedLanguages) {
+    const c = code.toLowerCase();
+    counts[c] = S.rawItems.filter((it) => L.languageMatches(it.language, c)).length;
   }
 
   const totalSelected = S.rawItems.filter((it) =>
-    S.selectedLanguages.map((x) => x.toLowerCase()).includes((it.language || "").toLowerCase())
+    S.selectedLanguages.some((x) => L.languageMatches(it.language, x))
   ).length;
 
   // "All" tab
@@ -704,9 +730,81 @@ function setAuthMode(mode) {
   $("tab-login").setAttribute("aria-selected", mode === "login");
   $("tab-signup").setAttribute("aria-selected", mode === "signup");
   $("auth-submit").textContent = mode === "login" ? "Log In" : "Sign Up";
+  $("signup-consent").hidden = mode !== "signup";
+  updateAuthSubmit();
   $("auth-switch-prompt").textContent = mode === "login" ? "Don't have an account?" : "Already have an account?";
   $("auth-switch-btn").textContent = mode === "login" ? "Sign up here" : "Log in here";
   $("auth-error").textContent = "";
+}
+
+// Sign Up stays disabled until the consent box is ticked; Log In is never gated.
+function updateAuthSubmit() {
+  $("auth-submit").disabled = S.authMode === "signup" && !$("consent-check").checked;
+}
+$("consent-check").addEventListener("change", updateAuthSubmit);
+
+// ---- Consent text (one file the team replaces: /consent.html) ----
+async function loadConsent() {
+  try {
+    const [page, ver] = await Promise.all([fetch("/consent.html"), api("GET", "/api/consent")]);
+    const doc = new DOMParser().parseFromString(await page.text(), "text/html");
+    const section = doc.getElementById("consent");
+    if (!section || !ver.ok) throw new Error("consent unavailable");
+    S.consentVersion = ver.data.consent_version;
+    const agree = section.querySelector("#consent-agree");  // checkbox wording lives in the same file
+    if (agree) for (const el of document.querySelectorAll(".consent-label span")) el.textContent = agree.textContent;
+    for (const id of ["consent-text", "consent-screen-text"]) {
+      $(id).textContent = "";
+      $(id).append(document.importNode(section, true));
+    }
+  } catch (e) {
+    $("auth-error").textContent = "Could not load the consent text. Please reload the page.";
+  }
+}
+
+const needsConsent = () => !!S.user && S.user.consent_version !== S.consentVersion;
+
+const consentCheck = $("consent-screen-check");
+
+function showConsentScreen() {
+  for (const id of ["auth-screen", "profile-screen", "item-screen"]) $(id).hidden = true;
+  consentCheck.checked = false;
+  $("consent-accept").disabled = true;
+  $("consent-error").textContent = "";
+  $("consent-screen").hidden = false;
+  consentCheck.focus();
+}
+
+consentCheck.addEventListener("change", () => {
+  $("consent-accept").disabled = !consentCheck.checked;
+});
+
+$("consent-accept").addEventListener("click", async () => {
+  $("consent-accept").disabled = true;
+  const r = await api("POST", "/api/auth/consent", { consent: true, consent_version: S.consentVersion });
+  if (!r.ok) {
+    $("consent-error").textContent = r.data.error || "Could not save your consent. Please try again.";
+    $("consent-accept").disabled = !consentCheck.checked;
+    return;
+  }
+  S.user.consent_version = S.consentVersion;
+  await enterApp();
+});
+
+$("consent-logout").addEventListener("click", () => {
+  clearToken();
+  S.user = null;
+  showAuthScreen(true);
+});
+
+// After login/signup/consent: pick languages first if none, else go to the workspace.
+async function enterApp() {
+  if (!S.selectedLanguages.length) {
+    await openProfileScreen(true);
+  } else {
+    await loadState();
+    showItems(true);
+  }
 }
 
 $("tab-login").addEventListener("click", () => setAuthMode("login"));
@@ -719,7 +817,9 @@ $("auth-form").addEventListener("submit", async (e) => {
   const username = $("auth-username").value.trim();
   const password = $("auth-password").value;
   const remember = $("auth-remember") ? $("auth-remember").checked : false;
-  const endpoint = S.authMode === "login" ? "/api/auth/login" : "/api/auth/signup";
+  const signup = S.authMode === "signup";
+  if (signup && !$("consent-check").checked) return;
+  const endpoint = signup ? "/api/auth/signup" : "/api/auth/login";
 
   // Show spinner on button immediately so the UI feels responsive
   const submitBtn = $("auth-submit");
@@ -729,11 +829,13 @@ $("auth-form").addEventListener("submit", async (e) => {
 
   let r;
   try {
-    r = await api("POST", endpoint, { username, password });
+    r = await api("POST", endpoint, signup
+      ? { username, password, consent: true, consent_version: S.consentVersion }
+      : { username, password });
   } finally {
     submitBtn.classList.remove("loading");
-    submitBtn.disabled = false;
     submitBtn.textContent = originalText;
+    updateAuthSubmit();
   }
 
   if (!r.ok) {
@@ -745,18 +847,13 @@ $("auth-form").addEventListener("submit", async (e) => {
   S.user = r.data.user;
   S.selectedLanguages = S.user.languages || [];
 
-  if (!S.selectedLanguages.length) {
-    // New user or no languages selected yet -> choose languages in profile screen
-    await openProfileScreen(true);
-  } else {
-    // Load workspace state so items, labels, and username are fully populated
-    await loadState();
-    showItems(true);
-  }
+  if (needsConsent()) showConsentScreen();
+  else await enterApp();
 });
 
 // ---- Profile Screen & Language Management Handlers ----
 async function openProfileScreen(push = true) {
+  $("consent-screen").hidden = true;
   $("auth-screen").hidden = true;
   $("item-screen").hidden = true;
   $("profile-screen").hidden = false;
@@ -907,21 +1004,6 @@ $("logout-btn").addEventListener("click", () => {
 for (const b of document.querySelectorAll(".label-btn")) {
   b.addEventListener("click", () => labelCurrent(b.dataset.label));
 }
-for (const chip of document.querySelectorAll(".tag-chip")) {
-  chip.addEventListener("click", () => {
-    const tag = chip.dataset.tag;
-    if (!tag) return;
-    const txt = $("comment");
-    const val = txt.value.trim();
-    if (val.length > 0) {
-      txt.value = val + " · " + tag;
-    } else {
-      txt.value = tag;
-    }
-    saveDraft();
-    txt.focus();
-  });
-}
 $("comment").addEventListener("input", saveDraft);
 $("guideline-toggle").addEventListener("click", toggleGuideline);
 $("guide-back").addEventListener("click", () => {
@@ -931,7 +1013,10 @@ $("guide-back").addEventListener("click", () => {
     toggleGuideline();
   }
 });
-STACKED_MQ.addEventListener("change", () => setGuideState(false));
+STACKED_MQ.addEventListener("change", () => {
+  setGuideState(false);
+  if (STACKED_MQ.matches) $("guideline-panel").hidden = false;
+});
 $("export-btn").addEventListener("click", exportNow);
 document.addEventListener("keydown", onKey);
 
@@ -948,6 +1033,7 @@ function hideSplash() {
 // Initial application startup
 async function init() {
   loadGuide();
+  await loadConsent();
   const token = getToken();
   if (!token) {
     hideSplash();
@@ -966,7 +1052,10 @@ async function init() {
   S.user = r.data.user;
   S.selectedLanguages = S.user.languages || [];
 
-  if (!S.selectedLanguages.length) {
+  if (needsConsent()) {
+    hideSplash();
+    showConsentScreen();
+  } else if (!S.selectedLanguages.length) {
     // User logged in but has not picked languages yet
     hideSplash();
     await openProfileScreen(true);
@@ -983,3 +1072,25 @@ async function init() {
 }
 
 init();
+
+// Light/dark toggle. The initial theme is set by an inline script in <head>.
+(function () {
+  const btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  const root = document.documentElement;
+  const paint = () => {
+    const light = window.Logic.normalTheme(root.dataset.theme) === "light";
+    btn.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+    btn.setAttribute("aria-pressed", light ? "true" : "false");
+  };
+  btn.addEventListener("click", () => {
+    root.dataset.theme = window.Logic.nextTheme(root.dataset.theme);
+    try {
+      localStorage.setItem("devset_theme", root.dataset.theme);
+    } catch (e) {
+      /* storage blocked: the theme still applies for this page view */
+    }
+    paint();
+  });
+  paint();
+})();

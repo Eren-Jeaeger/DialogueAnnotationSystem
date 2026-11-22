@@ -9,6 +9,13 @@ from pathlib import Path
 
 import pytest
 
+# Never reach the real Supabase from tests: auth.py runs load_dotenv(interface/.env) at import, and
+# python-dotenv does not override variables that already exist, so pin them empty before anything imports it.
+# Child processes inherit these (system test server, --make-admin). "off", not "": on Windows an empty
+# value deletes the variable for children, which then reload .env. The app only uses a URL starting with http.
+os.environ["SUPABASE_URL"] = "off"
+os.environ["SUPABASE_KEY"] = "off"
+
 IF = Path(__file__).resolve().parent.parent
 if str(IF) not in sys.path:
     sys.path.insert(0, str(IF))
@@ -65,8 +72,12 @@ def stopServer(srv):
 def request(srv, method, path, body=None, headers=None):
     """Raw HTTP so odd paths are sent untouched. -> (status, lowercase-header dict, body bytes)."""
     conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=15)
+    headers = dict(headers or {})
+    token = getattr(srv, "test_token", None)  # set by login(); the API needs a Bearer token
+    if token and "Authorization" not in headers:
+        headers["Authorization"] = f"Bearer {token}"
     try:
-        conn.request(method, path, body=body, headers=headers or {})
+        conn.request(method, path, body=body, headers=headers)
         r = conn.getresponse()
         return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
     finally:
@@ -85,6 +96,27 @@ def postJson(srv, path, obj):
     return status, json.loads(body)
 
 
+PASSWORD = "pass1234"
+
+
+def consentBody():
+    """Signup fields for required consent (v10). The version is app.CONSENT_VERSION (computed from static/consent.html);
+    the getattr fallback only matters before that constant exists."""
+    import app
+    return {"consent": True, "consent_version": getattr(app, "CONSENT_VERSION", "v1-missing")}
+
+
+def login(srv, who="A1"):
+    """Register `who` (or log in if it exists) and remember the JWT on srv for request()."""
+    srv.test_token = None
+    status, body = postJson(srv, "/api/auth/signup", {"username": who, "password": PASSWORD, **consentBody()})
+    if status == 409:
+        status, body = postJson(srv, "/api/auth/login", {"username": who, "password": PASSWORD, **consentBody()})
+    assert status == 200, body
+    srv.test_token = body["token"]
+    return body["user"]
+
+
 @pytest.fixture
 def dataDir(tmp_path):
     d = tmp_path / "data"
@@ -98,5 +130,6 @@ def dataDir(tmp_path):
 @pytest.fixture
 def server(dataDir):
     srv = startServer(dataDir, FakeClock())
+    login(srv, "A1")
     yield srv
     stopServer(srv)

@@ -56,6 +56,188 @@ let currentUser = null;
 let usersData = [];
 let totalItems = 0;
 
+// ── Status line ───────────────────────────────────────────────────────────────
+function setStatus(text, fail) {
+  const el = $("admin-status");
+  el.textContent = text;
+  el.classList.toggle("fail", !!fail);
+}
+
+// ── Modals ────────────────────────────────────────────────────────────────────
+let activeModal = null;
+let modalOpener = null;
+
+function openModal(overlay, focusEl) {
+  modalOpener = document.activeElement;
+  activeModal = overlay;
+  overlay.hidden = false;
+  focusEl.focus();
+}
+
+function closeModal() {
+  if (!activeModal) return;
+  activeModal.hidden = true;
+  activeModal = null;
+  if (modalOpener && modalOpener.isConnected) modalOpener.focus();
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!activeModal) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeModal();
+  } else if (e.key === "Tab") {
+    const f = [...activeModal.querySelectorAll("input:not([disabled]), button:not([disabled])")];
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+
+for (const [overlay, cancel] of [["user-modal", "um-cancel"], ["lang-modal", "lm-cancel"],
+                                 ["pw-modal", "pw-cancel"], ["delete-modal", "dm-cancel"]]) {
+  $(cancel).addEventListener("click", closeModal);
+  $(overlay).addEventListener("click", (e) => { if (e.target === $(overlay)) closeModal(); });
+}
+
+// Run a POST for a modal: disable its submit button, show server errors inline, refresh on success.
+async function submitModal(saveBtn, errEl, path, body, successText) {
+  errEl.textContent = "";
+  saveBtn.disabled = true;
+  let r;
+  try {
+    r = await api("POST", path, body);
+  } finally {
+    saveBtn.disabled = false;
+  }
+  if (!r.ok) {
+    errEl.textContent = r.data.error || `Request failed (status ${r.status})`;
+    return;
+  }
+  closeModal();
+  setStatus(successText(r.data), false);
+  await loadData();
+}
+
+let langOptions = [];
+
+async function ensureLangOptions() {
+  if (langOptions.length) return;
+  const r = await api("GET", "/api/languages");
+  langOptions = r.ok && r.data.available ? r.data.available : [];
+}
+
+function renderLangChecks(container, selected) {
+  container.textContent = "";
+  for (const lang of langOptions) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = lang.code;
+    box.checked = selected.includes(lang.code);
+    const name = document.createElement("span");
+    name.textContent = `${lang.code} · ${lang.name}`;
+    label.append(box, name);
+    container.append(label);
+  }
+}
+
+const checkedLangs = (container) => [...container.querySelectorAll("input:checked")].map((b) => b.value);
+
+// Add user
+$("add-user-btn").addEventListener("click", async () => {
+  await ensureLangOptions();
+  for (const id of ["um-username", "um-password", "um-password2"]) $(id).value = "";
+  $("um-admin").checked = false;
+  $("um-error").textContent = "";
+  renderLangChecks($("um-langs"), []);
+  openModal($("user-modal"), $("um-username"));
+});
+
+$("user-modal").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const username = $("um-username").value.trim();
+  const password = $("um-password").value;
+  if (!username || !password) {
+    $("um-error").textContent = "Username and password are required.";
+  } else if (password !== $("um-password2").value) {
+    $("um-error").textContent = "The two passwords do not match.";
+  } else {
+    submitModal($("um-save"), $("um-error"), "/api/admin/users/create",
+      { username, password, is_admin: $("um-admin").checked, languages: checkedLangs($("um-langs")) },
+      (d) => `Created user ${d.user.username}`);
+  }
+});
+
+// Languages
+let modalUser = null;
+
+async function openLangModal(u) {
+  await ensureLangOptions();
+  modalUser = u;
+  $("lm-user").textContent = u.username;
+  $("lm-error").textContent = "";
+  renderLangChecks($("lm-langs"), u.languages || []);
+  openModal($("lang-modal"), $("lm-langs").querySelector("input") || $("lm-cancel"));
+}
+
+$("lang-modal").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const languages = checkedLangs($("lm-langs"));
+  if (!languages.length) {
+    $("lm-error").textContent = "Select at least one language.";
+    return;
+  }
+  submitModal($("lm-save"), $("lm-error"), "/api/admin/users/languages",
+    { user_id: modalUser.id, languages }, () => `Languages updated for ${modalUser.username}`);
+});
+
+// Reset password
+function openPasswordModal(u) {
+  modalUser = u;
+  $("pw-user").textContent = u.username;
+  $("pw-new").value = "";
+  $("pw-new2").value = "";
+  $("pw-error").textContent = "";
+  openModal($("pw-modal"), $("pw-new"));
+}
+
+$("pw-modal").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const password = $("pw-new").value;
+  if (!password) {
+    $("pw-error").textContent = "Enter a new password.";
+  } else if (password !== $("pw-new2").value) {
+    $("pw-error").textContent = "The two passwords do not match.";
+  } else {
+    submitModal($("pw-save"), $("pw-error"), "/api/admin/users/password",
+      { user_id: modalUser.id, password }, () => `Password changed for ${modalUser.username}`);
+  }
+});
+
+// Delete
+function openDeleteModal(u) {
+  modalUser = u;
+  $("dm-desc").textContent =
+    `Delete ${u.username} and their ${u.labelled || 0} saved label(s)? This cannot be undone.`;
+  $("dm-confirm-label").textContent = `Type "${u.username}" to confirm`;
+  $("dm-confirm-input").value = "";
+  $("dm-delete").disabled = true;
+  $("dm-error").textContent = "";
+  openModal($("delete-modal"), $("dm-confirm-input"));
+}
+
+$("dm-confirm-input").addEventListener("input", () => {
+  $("dm-delete").disabled = $("dm-confirm-input").value !== modalUser.username;
+});
+
+$("delete-modal").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("dm-confirm-input").value !== modalUser.username) return;
+  submitModal($("dm-delete"), $("dm-error"), "/api/admin/users/delete", { user_id: modalUser.id },
+    (d) => `Deleted ${modalUser.username} (${d.deleted_labels} label(s) removed)`);
+});
+
 // ── Logout ────────────────────────────────────────────────────────────────────
 $("admin-logout-btn").addEventListener("click", () => {
   clearToken();
@@ -77,6 +259,16 @@ function renderStats() {
   $("s-faithful").textContent = faithful;
   $("s-halluc").textContent = halluc;
   $("s-uncertain").textContent = uncertain;
+}
+
+function actionBtn(text, cls, user, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "toggle-admin-btn " + cls;
+  b.textContent = text;
+  b.dataset.userId = user.id;
+  b.addEventListener("click", onClick);
+  return b;
 }
 
 // ── Render user table ─────────────────────────────────────────────────────────
@@ -144,6 +336,12 @@ function renderTable() {
     else { tdU.textContent = "—"; }
     tr.append(tdU);
 
+    // Consent
+    const tdConsent = document.createElement("td");
+    tdConsent.className = "td-date";
+    tdConsent.textContent = u.consent_version ? fmtDate(u.consented_at) : "missing";
+    tr.append(tdConsent);
+
     // Last active
     const tdLast = document.createElement("td");
     tdLast.className = "td-date";
@@ -152,9 +350,9 @@ function renderTable() {
 
     // Actions
     const tdAction = document.createElement("td");
-    tdAction.style.display = "flex";
-    tdAction.style.gap = "6px";
-    tdAction.style.alignItems = "center";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    tdAction.append(actions);
 
     // Export button per user
     if (u.labelled > 0) {
@@ -165,15 +363,20 @@ function renderTable() {
       expBtn.addEventListener("click", () => {
         downloadAdminCsv(`/api/admin/export?user_id=${u.id}`, `${u.username}_labels.csv`);
       });
-      tdAction.append(expBtn);
+      actions.append(expBtn);
     }
+
+    actions.append(
+      actionBtn("Languages", "act-langs", u, () => openLangModal(u)),
+      actionBtn("Reset password", "act-password", u, () => openPasswordModal(u)),
+    );
 
     const isSelf = currentUser && currentUser.id === u.id;
     if (isSelf) {
       const note = document.createElement("span");
       note.className = "muted";
       note.textContent = "(you)";
-      tdAction.append(note);
+      actions.append(note);
     } else {
       const btn = document.createElement("button");
       btn.className = "toggle-admin-btn " + (u.is_admin ? "revoke" : "grant");
@@ -181,7 +384,7 @@ function renderTable() {
       btn.dataset.uid = u.id;
       btn.dataset.current = u.is_admin ? "true" : "false";
       btn.addEventListener("click", toggleAdmin);
-      tdAction.append(btn);
+      actions.append(btn, actionBtn("Delete", "act-delete danger", u, () => openDeleteModal(u)));
     }
     tr.append(tdAction);
 
@@ -196,7 +399,7 @@ async function downloadAdminCsv(url, filename) {
   try {
     const res = await fetch(url, { headers });
     if (!res.ok) {
-      alert("Export failed: HTTP " + res.status);
+      setStatus("Export failed: HTTP " + res.status, true);
       return;
     }
     const blob = await res.blob();
@@ -208,7 +411,7 @@ async function downloadAdminCsv(url, filename) {
     document.body.removeChild(a);
     URL.revokeObjectURL(a.href);
   } catch (err) {
-    alert("Download failed: " + err);
+    setStatus("Download failed: " + err, true);
   }
 }
 
@@ -218,6 +421,11 @@ if (expAllBtn) {
   expAllBtn.addEventListener("click", () => {
     downloadAdminCsv("/api/admin/export", "all_annotators_labels.csv");
   });
+}
+// pipeline-ready sheets: the pipeline imports dev_en.csv and pilot_en.csv separately
+for (const sheet of ["dev_en", "pilot_en"]) {
+  const btn = $(sheet === "dev_en" ? "export-dev-btn" : "export-pilot-btn");
+  if (btn) btn.addEventListener("click", () => downloadAdminCsv(`/api/admin/export?sheet=${sheet}`, `${sheet}.csv`));
 }
 
 // ── Toggle admin ──────────────────────────────────────────────────────────────
@@ -230,9 +438,10 @@ async function toggleAdmin(e) {
 
   const r = await api("POST", "/api/admin/set_admin", { user_id: uid, is_admin: makeAdmin });
   if (r.ok) {
+    setStatus(makeAdmin ? "Admin access granted" : "Admin access removed", false);
     await loadData();
   } else {
-    alert(r.data.error || "Failed to update admin status");
+    setStatus(r.data.error || "Failed to update admin status", true);
     btn.disabled = false;
     btn.textContent = makeAdmin ? "Make Admin" : "Revoke Admin";
   }
@@ -299,3 +508,25 @@ async function init() {
 }
 
 init();
+
+// Light/dark toggle. The initial theme is set by an inline script in <head>.
+(function () {
+  const btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  const root = document.documentElement;
+  const paint = () => {
+    const light = window.Logic.normalTheme(root.dataset.theme) === "light";
+    btn.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+    btn.setAttribute("aria-pressed", light ? "true" : "false");
+  };
+  btn.addEventListener("click", () => {
+    root.dataset.theme = window.Logic.nextTheme(root.dataset.theme);
+    try {
+      localStorage.setItem("devset_theme", root.dataset.theme);
+    } catch (e) {
+      /* storage blocked: the theme still applies for this page view */
+    }
+    paint();
+  });
+  paint();
+})();

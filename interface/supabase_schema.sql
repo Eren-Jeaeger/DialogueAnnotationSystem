@@ -10,11 +10,15 @@ CREATE TABLE IF NOT EXISTS public.users (
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    is_admin BOOLEAN NOT NULL DEFAULT FALSE
+    is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    consent_version TEXT,
+    consented_at TIMESTAMPTZ
 );
 
--- Ensure is_admin column exists if table was already created
+-- Ensure is_admin and consent columns exist if table was already created
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS consent_version TEXT;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS consented_at TIMESTAMPTZ;
 
 -- Case-insensitive index for fast username lookups
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON public.users (LOWER(username));
@@ -26,13 +30,15 @@ CREATE TABLE IF NOT EXISTS public.languages (
     native_name TEXT NOT NULL
 );
 
--- Seed / update the 12 supported languages
+-- Seed / update the 12 supported languages (including en_dev / en_pilot sheet variants)
 INSERT INTO public.languages (code, name, native_name) VALUES
+    ('en', 'English', 'English'),
+    ('en_dev', 'English (dev)', 'English (dev)'),
+    ('en_pilot', 'English (pilot)', 'English (pilot)'),
     ('ur', 'Urdu', 'اردو'),
     ('hi', 'Hindi', 'हिन्दी'),
     ('bn', 'Bengali', 'বাংলা'),
     ('de', 'German', 'Deutsch'),
-    ('en', 'English', 'English'),
     ('pl', 'Polish', 'Polski'),
     ('fi', 'Finnish', 'Suomi'),
     ('es', 'Spanish', 'Español'),

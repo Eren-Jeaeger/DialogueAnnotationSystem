@@ -6,7 +6,8 @@ import threading
 import pytest
 
 import app
-from conftest import CLASSES, IF, FakeClock, getJson, makeRows, postJson, request, startServer, stopServer, writeSheet
+from conftest import (CLASSES, IF, FakeClock, getJson, login, makeRows, postJson, request, startServer, stopServer,
+                      writeSheet)
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +28,8 @@ def labelPost(item="T-0000", label="faithful", comment="", delta=1):
 
 
 def annotate(srv, who="A1"):
-    assert postJson(srv, "/api/annotator", {"annotator_id": who})[0] == 200
+    """The annotator is the logged-in user; the `server` fixture already logged in A1."""
+    assert postJson(srv, "/api/annotator", {})[1]["annotator_id"] == who
 
 
 @pytest.mark.parametrize("path", STATIC)
@@ -54,10 +56,10 @@ def test_every_non_whitelisted_or_traversal_path_is_404(server, path):
     assert b"def makeServer" not in body and b"item_id" not in body
 
 
-def test_guideline_mentions_uncertain_opinion_and_the_60_token_rule(server):
+def test_guideline_mentions_the_three_labels_and_the_unsupported_rule(server):
     _, _, body = request(server, "GET", "/guideline.html")
     text = body.decode("utf-8").lower()
-    assert "uncertain" in text and "opinion" in text and "60" in text
+    assert "uncertain" in text and "opinion" in text and "unsupported" in text
 
 
 def test_app_js_never_uses_innerHTML():
@@ -67,9 +69,9 @@ def test_app_js_never_uses_innerHTML():
 def test_api_state_has_the_documented_shape(server, dataDir):
     status, state = getJson(server, "/api/state")
     assert status == 200
-    assert set(state) == {"items", "labels", "progress", "annotator_id", "input_sha256", "classes"}
-    assert state["items"] == makeRowsWithHtml()
-    assert state["labels"] == {} and state["annotator_id"] is None
+    assert set(state) == {"items", "labels", "progress", "annotator_id", "input_sha256", "classes", "user", "pending"}
+    assert state["items"] == [{**r, "language": "en_dev", "orig_language": r["language"]} for r in makeRowsWithHtml()]
+    assert state["labels"] == {} and state["annotator_id"] == "A1" and state["user"]["username"] == "A1"
     assert state["progress"] == {"done": 0, "total": 25}
     assert state["classes"] == CLASSES
     assert state["input_sha256"] == hashlib.sha256((dataDir / "dev_en.csv").read_bytes()).hexdigest()
@@ -88,31 +90,34 @@ def test_html_in_item_text_is_returned_verbatim_in_json(server):
     assert state["items"][3]["knowledge"] == "<b>x</b><script>alert(1)</script> & \"q\""
 
 
-def test_label_before_annotator_is_set_gets_409(server):
+def test_api_state_without_a_token_gets_401(server):
+    status, _, _ = request(server, "GET", "/api/state", headers={"Authorization": "Bearer nonsense"})
+    assert status == 401
+
+
+def test_label_without_a_token_gets_401_and_records_nothing(server):
+    server.test_token = None
     status, body = postJson(server, "/api/label", labelPost())
-    assert status == 409 and "error" in body
+    assert status == 401 and "error" in body
+    login(server, "A1")
     assert getJson(server, "/api/state")[1]["labels"] == {}
 
 
-def test_annotator_set_is_returned_and_visible_in_state(server):
-    assert postJson(server, "/api/annotator", {"annotator_id": "A1"}) == (200, {"annotator_id": "A1"})
+def test_annotator_endpoint_returns_the_logged_in_username_and_state_shows_it(server):
+    assert postJson(server, "/api/annotator", {}) == (200, {"annotator_id": "A1"})
     assert getJson(server, "/api/state")[1]["annotator_id"] == "A1"
 
 
-@pytest.mark.parametrize("body", [{"annotator_id": "bad id"}, {"annotator_id": ""}, {"annotator_id": "x" * 33},
-                                  {"annotator_id": 5}, {}, "{not json", [1], "5"])
-def test_invalid_annotator_post_gets_400(server, body):
-    status, resp = postJson(server, "/api/annotator", body)
+@pytest.mark.parametrize("name", ["bad id", "", "x" * 33, 5, None])
+def test_signup_with_an_invalid_username_gets_400(server, name):
+    status, resp = postJson(server, "/api/auth/signup", {"username": name, "password": "pass1234"})
     assert status == 400 and "error" in resp
-    assert getJson(server, "/api/state")[1]["annotator_id"] is None
 
 
-def test_changing_annotator_after_labelling_gets_409_but_same_id_is_ok(server):
-    annotate(server)
+def test_annotator_id_in_the_body_cannot_override_the_logged_in_user_even_after_labelling(server):
     assert postJson(server, "/api/label", labelPost())[0] == 200
-    status, body = postJson(server, "/api/annotator", {"annotator_id": "B2"})
-    assert status == 409 and "error" in body
-    assert postJson(server, "/api/annotator", {"annotator_id": "A1"})[0] == 200
+    assert postJson(server, "/api/annotator", {"annotator_id": "B2"}) == (200, {"annotator_id": "A1"})
+    assert getJson(server, "/api/state")[1]["annotator_id"] == "A1"
 
 
 def test_valid_label_post_returns_record_and_progress_and_updates_state(server):
@@ -121,7 +126,7 @@ def test_valid_label_post_returns_record_and_progress_and_updates_state(server):
     assert status == 200
     assert body["progress"] == {"done": 1, "total": 25}
     assert body["record"]["item_id"] == "T-0002" and body["record"]["label"] == "uncertain"
-    assert body["record"]["time_spent"] == 2.5 and body["record"]["annotator_id"] == "A1"
+    assert body["record"]["time_spent"] == 2.5
     st = getJson(server, "/api/state")[1]
     assert st["labels"]["T-0002"] == {"label": "uncertain", "comment": "hm, \"ok\" اردو",
                                       "time_spent": 2.5, "timestamp": body["record"]["timestamp"]}
@@ -159,31 +164,42 @@ def test_other_methods_get_405_or_501(server, method):
 
 
 def test_export_is_409_with_missing_count_until_all_labelled_then_200(server, dataDir):
-    annotate(server)
     for i in range(3):
         postJson(server, "/api/label", labelPost(f"T-{i:04d}", "faithful", "", 1))
     status, body = postJson(server, "/api/export", {})
     assert status == 409 and body["missing"] == 22 and "error" in body
-    assert not (dataDir / "export" / "dev_en.csv").exists()
+    assert not (dataDir / "export" / "A1_labels.csv").exists()
     for i in range(3, 25):
         assert postJson(server, "/api/label", labelPost(f"T-{i:04d}", CLASSES[i % 3], "", 1))[0] == 200
     status, body = postJson(server, "/api/export", {})
-    out = dataDir / "export" / "dev_en.csv"
-    assert status == 200 and body["rows"] == 25
-    assert body["sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
-    assert (dataDir / "export" / "manifest.json").exists()
+    out = dataDir / "export" / "A1_labels.csv"
+    assert status == 200 and body["rows"] == 25 and body["partial"] is False
+    assert body["filename"] == "A1_labels.csv" and out.exists()
+    import csv as _csv, io as _io
+    rows = list(_csv.DictReader(_io.StringIO(body["csv"], newline="")))
+    assert [r["item_id"] for r in rows] == [f"T-{i:04d}" for i in range(25)]
+    assert {r["annotator_id"] for r in rows} == {"A1"}
+    assert out.read_bytes() == body["csv"].encode("utf-8")  # no \r\r\n from text-mode newline translation
+
+
+def test_partial_export_with_allow_partial_returns_only_labelled_rows(server):
+    for i in range(3):
+        postJson(server, "/api/label", labelPost(f"T-{i:04d}", "faithful", "", 1))
+    status, body = postJson(server, "/api/export", {"allow_partial": True})
+    assert status == 200 and body["rows"] == 3 and body["partial"] is True
 
 
 def test_resume_after_restart_keeps_labels_and_annotator(dataDir):
     srv = startServer(dataDir, FakeClock())
     try:
-        annotate(srv, "A1")
+        login(srv, "A1")
         for i in range(3):
             postJson(srv, "/api/label", labelPost(f"T-{i:04d}", "hallucination", f"c{i}", 1))
     finally:
         stopServer(srv)
     srv2 = startServer(dataDir, FakeClock())
     try:
+        login(srv2, "A1")
         st = getJson(srv2, "/api/state")[1]
         assert st["annotator_id"] == "A1" and st["progress"] == {"done": 3, "total": 25}
         assert st["labels"]["T-0001"]["comment"] == "c1"
@@ -191,8 +207,7 @@ def test_resume_after_restart_keeps_labels_and_annotator(dataDir):
         stopServer(srv2)
 
 
-def test_twenty_concurrent_label_posts_all_land_in_state_and_file(server, dataDir):
-    annotate(server)
+def test_twenty_concurrent_label_posts_all_land_in_state(server):
     results = []
 
     def post(i):
@@ -204,10 +219,8 @@ def test_twenty_concurrent_label_posts_all_land_in_state_and_file(server, dataDi
     assert results == [200] * 20
     st = getJson(server, "/api/state")[1]
     assert st["progress"]["done"] == 20 and len(st["labels"]) == 20
-    lines = (dataDir / "labels.jsonl").read_bytes().decode("utf-8").split("\n")
-    assert lines[-1] == "" and len(lines) == 21
-    recs = [json.loads(l) for l in lines[:-1]]
-    assert sorted(r["item_id"] for r in recs) == [f"T-{i:04d}" for i in range(20)]
+    assert sorted(st["labels"]) == [f"T-{i:04d}" for i in range(20)]
+    assert all(st["labels"][f"T-{i:04d}"]["comment"] == f"c{i}" for i in range(20))
 
 
 def test_main_returns_2_and_prints_error_when_sheet_is_missing(tmp_path, capsys):
@@ -232,6 +245,7 @@ def test_makeServer_falls_back_to_a_free_port_when_requested_port_is_busy(dataDi
     try:
         srv = startServer(dataDir, port=busy)
         try:
+            login(srv)
             assert srv.server_address[1] not in (0, busy)
             assert getJson(srv, "/api/state")[0] == 200
         finally:
@@ -243,37 +257,24 @@ def test_makeServer_falls_back_to_a_free_port_when_requested_port_is_busy(dataDi
 # ---- v2 UI redesign ----
 V1_IDS = ["annotator-screen", "annotator-input", "annotator-submit", "item-screen", "item-pos", "item-id", "knowledge",
           "history", "reply", "current-label", "comment", "save-status", "progress-text", "progress-bar", "grid",
-          "guideline-panel", "export-btn", "export-status", "main", "toast", "guide-left", "guide-right"]
+          "guideline-panel", "export-btn", "export-status", "main", "toast", "guide", "guide-back"]
 
 
 def staticText(name):
     return (IF / "static" / name).read_text(encoding="utf-8")
 
 
-def guideSection(which):
+def guideSection():
     import re
-    m = re.search(rf'<section id="guide-{which}"[^>]*>(.*?)</section>', staticText("guideline.html"), re.S)
-    assert m, f"guideline.html has no <section id=\"guide-{which}\">"
+    m = re.search(r'<section id="guide"[^>]*>(.*?)</section>', staticText("guideline.html"), re.S)
+    assert m, "guideline.html has no <section id=\"guide\">"
     return m.group(1).lower()
 
 
-def test_guideline_has_left_and_right_sections_in_order():
-    t = staticText("guideline.html")
-    assert t.index('id="guide-left"') < t.index('id="guide-right"')
-
-
-def test_guideline_left_section_holds_the_rules():
-    left = guideSection("left")
-    for word in ("uncertain", "opinion", "60"):
-        assert word in left
-
-
-def test_guideline_right_section_holds_all_six_examples_and_no_rules():
-    right = guideSection("right")
-    for word in ("paraphrase", "direct contradiction", "unverifiable invention", "faithful (truncated)",
-                 "hallucination (truncated)", "filler"):
-        assert word in right
-    assert "60-token" not in right
+def test_guideline_has_one_guide_section_holding_the_rules_and_the_table():
+    sec = guideSection()
+    for word in ("uncertain", "opinion", "unsupported", "<table"):
+        assert word in sec
 
 
 @pytest.mark.parametrize("ident", V1_IDS)
@@ -288,10 +289,10 @@ def test_index_html_has_the_three_label_buttons():
         assert f'data-label="{lab}"' in t
 
 
-def test_guide_hosts_are_inside_the_guideline_panel():
+def test_guide_aside_and_back_button_are_inside_the_guideline_panel():
     t = staticText("index.html")
     start = t.index('id="guideline-panel"')
-    assert start < t.index('id="guide-left"') and start < t.index('id="guide-right"')
+    assert start < t.index('id="guide"') < t.index('id="guide-back"')
 
 
 def test_guideline_panel_starts_visible_and_there_is_no_iframe():
@@ -305,6 +306,8 @@ def test_guideline_panel_starts_visible_and_there_is_no_iframe():
 @pytest.mark.parametrize("name", ["index.html", "style.css", "app.js", "logic.js"])
 def test_static_files_load_nothing_from_the_network(name):
     t = staticText(name).replace("http://www.w3.org/2000/svg", "")  # SVG namespace id, not a network load
+    # the full-guide PDF is a click-to-open link (new tab), not something the page loads
+    t = t.replace("https://drive.google.com/file/d/1hQ-PhWt5R2YBbBmjlh5sdpDfMxYGt1ob/view?usp=sharing", "")
     for bad in ("http://", "https://", "//cdn"):
         assert bad not in t, f"{name} contains {bad}"
 

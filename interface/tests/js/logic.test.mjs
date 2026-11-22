@@ -244,3 +244,82 @@ test("filterItemsByActiveLanguage switches specific language or all", () => {
     { item_id: "3", language: "es" },
   ]);
 });
+
+// ---- v7: theme helpers ----
+test("normalTheme returns light only for the exact string light", () => {
+  assert.equal(L.normalTheme("light"), "light");
+  assert.equal(L.normalTheme("dark"), "dark");
+});
+
+test("normalTheme falls back to dark for null, undefined, wrong case and garbage", () => {
+  for (const v of [null, undefined, "LIGHT", "Light", "", " light", "blue", 5, {}, []]) {
+    assert.equal(L.normalTheme(v), "dark", String(v));
+  }
+});
+
+test("nextTheme flips light to dark and dark to light", () => {
+  assert.equal(L.nextTheme("light"), "dark");
+  assert.equal(L.nextTheme("dark"), "light");
+});
+
+test("nextTheme treats unknown input as dark and so returns light", () => {
+  for (const v of [null, undefined, "LIGHT", "garbage"]) assert.equal(L.nextTheme(v), "light", String(v));
+});
+
+test("nextTheme applied twice returns the normalised starting theme", () => {
+  for (const v of ["light", "dark", null, "x"]) assert.equal(L.nextTheme(L.nextTheme(v)), L.normalTheme(v));
+});
+
+// ---- v7: fun layer unchanged ----
+test("fun layer exports MILESTONES, MILESTONE_MSGS, QUIPS and the three helpers", () => {
+  assert.deepEqual([...L.MILESTONES], [10, 25, 50, 100, 150, 200]);
+  assert.equal(typeof L.milestoneCrossed, "function");
+  assert.equal(typeof L.milestoneMessage, "function");
+  assert.equal(typeof L.quipFor, "function");
+  assert.ok(Array.isArray(L.QUIPS) && L.QUIPS.length > 0);
+  for (const m of L.MILESTONES) assert.equal(typeof L.MILESTONE_MSGS[m], "string");
+});
+
+test("milestone and quip messages never mention a label", () => {
+  const all = [...Object.values(L.MILESTONE_MSGS), ...L.QUIPS].join(" ").toLowerCase();
+  for (const w of ["faithful", "hallucination", "uncertain"]) assert.ok(!all.includes(w), w);
+});
+
+test("quipFor is deterministic and returns a string from QUIPS", () => {
+  assert.equal(L.quipFor(15), L.quipFor(15));
+  assert.ok(L.QUIPS.includes(L.quipFor(15)));
+});
+
+// ---- v9: save status wording ----
+test("saveStatus says Saved only when the server confirmed the write", () => {
+  assert.deepEqual(L.saveStatus(true, 0), { text: "saved", cls: "ok" });
+});
+
+test("saveStatus warns with the pending count when Supabase has not got it yet", () => {
+  assert.deepEqual(L.saveStatus(false, 1), { text: "Not saved to server yet, retrying (1)", cls: "warn" });
+  assert.deepEqual(L.saveStatus(false, 4), { text: "Not saved to server yet, retrying (4)", cls: "warn" });
+});
+
+test("saveStatus warns when an older label is still queued even if this one synced", () => {
+  assert.deepEqual(L.saveStatus(true, 2), { text: "Not saved to server yet, retrying (2)", cls: "warn" });
+});
+
+test("saveStatus treats a missing pending count as zero", () => {
+  assert.deepEqual(L.saveStatus(true, undefined), { text: "saved", cls: "ok" });
+});
+
+// ---- v9: one language rule for screen and server ----
+test("plain English covers every English sheet (en_dev and en_pilot)", () => {
+  const items = [{ item_id: "d", language: "en_dev" }, { item_id: "p", language: "en_pilot" }, { item_id: "u", language: "ur" }];
+  assert.deepEqual(L.filterItemsByLanguages(items, ["en"]).map((i) => i.item_id), ["d", "p"]);
+  assert.deepEqual(L.filterItemsByLanguages(items, ["en_pilot"]).map((i) => i.item_id), ["p"]);
+});
+
+test("languageMatches: exact code or code_sheet, nothing looser", () => {
+  assert.equal(L.languageMatches("en_dev", "en"), true);
+  assert.equal(L.languageMatches("en", "en"), true);
+  assert.equal(L.languageMatches("en_dev", "en_dev"), true);
+  assert.equal(L.languageMatches("en_dev", "en_pilot"), false);
+  assert.equal(L.languageMatches("ne", "en"), false);
+  assert.equal(L.languageMatches("eng", "en"), false);
+});

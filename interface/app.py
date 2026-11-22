@@ -18,6 +18,7 @@ from pathlib import Path
 from auth import (
     AuthDB,
     AuthError,
+    DatabaseKeepAlive,
     InvalidCredentialsError,
     JWTManager,
     SQLiteAuthDB,
@@ -26,7 +27,7 @@ from auth import (
     get_auth_db,
     get_available_languages,
 )
-from labels import LabelError, SQLiteLabelStore, get_label_store
+from labels import LabelError, SQLiteLabelStore, StorageUnavailable, get_label_store
 
 HERE = Path(__file__).resolve().parent
 HANDOFF_COLUMNS = ["item_id", "language", "knowledge", "history", "reply"]
@@ -35,6 +36,7 @@ CLASSES = ["faithful", "hallucination", "uncertain"]
 MAX_DELTA = 3600
 MAX_COMMENT = 2000
 MAX_BODY = 1024 * 1024
+STORAGE_DOWN = {"error": "storage unavailable, try again"}
 STATIC = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
@@ -44,7 +46,13 @@ STATIC = {
     "/admin": ("admin.html", "text/html"),
     "/admin.js": ("admin.js", "text/javascript"),
     "/admin.css": ("admin.css", "text/css"),
+    "/consent.html": ("consent.html", "text/html"),
 }
+# Any wording change gives a new version, so everyone has to accept the new text.
+CONSENT_VERSION = "v1-" + hashlib.sha256((HERE / "static" / "consent.html").read_bytes()).hexdigest()[:12]
+CONSENT_REQUIRED = {"error": "consent required"}
+# sheet file stem -> API language code; the CSV's own language ("en") stays in orig_language
+SHEETS = {"dev_en": "en_dev", "pilot_en": "en_pilot"}
 
 
 class SheetError(ValueError):
@@ -96,6 +104,38 @@ def loadSheet(path):
     if not items:
         raise SheetError("sheet has no rows")
     return items, hashlib.sha256(raw).hexdigest()
+
+
+def language_matches(item_language, code):
+    """Same rule as logic.js languageMatches: "en" covers en, en_dev, en_pilot."""
+    lang, c = str(item_language or "").lower().strip(), str(code or "").lower().strip()
+    return bool(c) and (lang == c or lang.startswith(c + "_"))
+
+
+def user_scope(items, languages):
+    """Items a user works on: those matching their languages; all items if none match (as the screen does)."""
+    picked = [i for i in items if any(language_matches(i["language"], c) for c in languages or [])]
+    return picked or items
+
+
+def loadSheets(dataDir):
+    """Return (api_items, dev_items, dev_sha). dev_items keep the CSV's own language for the legacy store."""
+    dataDir = Path(dataDir)
+    devItems, devSha = loadSheet(dataDir / "dev_en.csv")
+    sheets = {"dev_en": devItems}
+    pilotPath = dataDir / "pilot_en.csv"
+    if pilotPath.exists():
+        sheets["pilot_en"] = loadSheet(pilotPath)[0]
+    else:
+        print("pilot_en.csv not found, serving dev only", flush=True)
+    items, owner = [], {}
+    for name, rows in sheets.items():
+        for it in rows:
+            if it["item_id"] in owner:
+                raise SheetError(f"duplicate item_id {it['item_id']} in {owner[it['item_id']]}.csv and {name}.csv")
+            owner[it["item_id"]] = name
+            items.append({**it, "language": SHEETS[name], "orig_language": it["language"]})
+    return items, devItems, devSha
 
 
 def _isoNow(clock):
@@ -297,14 +337,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     @staticmethod
     def _build_csv(items: list, records: list) -> str:
         items_by_id = {i["item_id"]: i for i in items}
-        buf = io.StringIO()
+        buf = io.StringIO(newline="")
         w = csv.DictWriter(buf, fieldnames=EXPORT_COLUMNS)
         w.writeheader()
         for r in records:
             item = items_by_id.get(r.get("item_id"), {})
             row = {
                 "item_id": r.get("item_id", ""),
-                "language": item.get("language", ""),
+                "language": item.get("orig_language", item.get("language", "")),
                 "knowledge": item.get("knowledge", ""),
                 "history": item.get("history", ""),
                 "reply": item.get("reply", ""),
@@ -378,20 +418,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Get per-annotator stats from labelStore (Supabase/SQLite) or fall back to jsonl file."""
         srv = self.server
         if hasattr(srv, "labelStore"):
-            try:
-                return srv.labelStore.all_stats()
-            except Exception:
-                pass
+            return srv.labelStore.all_stats()
         return self._read_label_stats(srv.dataDir)
 
     def do_GET(self):
+        try:
+            self._get()
+        except StorageUnavailable as e:
+            print(f"storage unavailable: {e}", file=sys.stderr)
+            self._json(503, STORAGE_DOWN)
+
+    def _get(self):
         path = self.path.split("?", 1)[0]
         srv = self.server
         if path in STATIC:
             name, ctype = STATIC[path]
             self._send(200, (HERE / "static" / name).read_bytes(), f"{ctype}; charset=utf-8")
+        elif path == "/api/consent":
+            self._json(200, {"consent_version": CONSENT_VERSION})
+        elif path == "/api/ping":
+            ok = srv.authDb.ping() if hasattr(srv.authDb, "ping") else True
+            backend = "supabase" if isinstance(srv.authDb, SupabaseAuthDB) else "sqlite"
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if ok:
+                self._json(200, {"ok": True, "backend": backend, "status": "pong", "timestamp": now})
+            else:
+                self._json(503, {"ok": False, "backend": backend, "error": "database unreachable", "timestamp": now})
         elif path == "/api/languages":
-            langs = get_available_languages(srv.items)
+            langs = get_available_languages(srv.items, srv.authDb)
             self._json(200, {"available": langs})
         elif path == "/api/auth/me":
             user = self._get_auth_user()
@@ -404,16 +458,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(401, {"error": "unauthorized"})
             # Per-user label store (Supabase or SQLite)
             if hasattr(srv, "labelStore"):
-                try:
-                    user_labels = srv.labelStore.get_labels(user["id"])
-                    prog = srv.labelStore.progress(user["id"])
-                except Exception as e:
-                    return self._json(500, {"error": str(e)})
+                user_labels = srv.labelStore.get_labels(user["id"])
+                prog = srv.labelStore.progress(user["id"])
                 state = {
                     "items": srv.items,
                     "labels": {k: {f: v[f] for f in ("label", "comment", "time_spent", "timestamp")}
                                for k, v in user_labels.items()},
                     "progress": prog,
+                    "pending": srv.labelStore.pending_count(user["id"]),
                     "annotator_id": user["username"],
                     "input_sha256": srv.sha, "classes": CLASSES,
                     "user": user,
@@ -447,6 +499,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     u["uncertain"] = s.get("uncertain", 0)
                     u["last_active"] = s.get("last_active", "")
                 self._json(200, {"users": users, "total_items": total_items})
+            except StorageUnavailable:
+                raise
             except Exception as e:
                 self._json(500, {"error": str(e)})
         elif path == "/api/admin/stats":
@@ -465,6 +519,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "uncertain": sum(v["uncertain"] for v in label_stats.values()),
                     "annotators": len(label_stats),
                 })
+            except StorageUnavailable:
+                raise
             except Exception as e:
                 self._json(500, {"error": str(e)})
         elif path == "/api/admin/export":
@@ -475,6 +531,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 query = self.path.split("?", 1)[1] if "?" in self.path else ""
                 params = dict(qc.split("=", 1) for qc in query.split("&") if "=" in qc)
                 target_uid = params.get("user_id")
+                sheet = params.get("sheet")
+                if sheet:
+                    code = SHEETS.get(sheet)
+                    sheet_items = [i for i in srv.items if i["language"] == code]
+                    if not code or not sheet_items:
+                        return self._json(404, {"error": f"unknown or empty sheet {sheet!r}"})
+                    ids = {i["item_id"] for i in sheet_items}
+                    recs = [r for r in srv.labelStore.export_all() if r.get("item_id") in ids]
+                    return self._csv(f"{sheet}.csv", self._build_csv(sheet_items, recs))
                 if target_uid:
                     try:
                         uid = int(target_uid)
@@ -497,12 +562,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         recs = list(srv.store.labels.values())
                     csv_text = self._build_csv(srv.items, recs)
                     return self._csv("all_annotators_labels.csv", csv_text)
+            except StorageUnavailable:
+                raise
             except Exception as e:
                 self._json(500, {"error": str(e)})
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        try:
+            self._post()
+        except StorageUnavailable as e:
+            print(f"storage unavailable: {e}", file=sys.stderr)
+            self._json(503, STORAGE_DOWN)
+
+    @staticmethod
+    def _consent_given(body):
+        return body.get("consent") is True and body.get("consent_version") == CONSENT_VERSION
+
+    def _admin_users_post(self, path, body, admin):
+        """Admin user management: create, reset password, set languages, delete."""
+        srv = self.server
+        if path == "/api/admin/users/create":
+            is_admin, langs = body.get("is_admin", False), body.get("languages", [])
+            if not isinstance(is_admin, bool) or not isinstance(langs, list):
+                return self._json(400, {"error": "is_admin must be a boolean and languages a list"})
+            user = srv.authDb.create_user(body.get("username", ""), body.get("password", ""), is_admin)
+            if langs:
+                try:
+                    user["languages"] = srv.authDb.set_user_languages(user["id"], langs)
+                except AuthError:
+                    srv.authDb.delete_user(user["id"])  # do not leave a half-created account behind
+                    raise
+            return self._json(200, {"user": {k: user[k] for k in ("id", "username", "is_admin", "languages")}})
+
+        uid = body.get("user_id")
+        if not isinstance(uid, int) or isinstance(uid, bool):
+            return self._json(400, {"error": "user_id (int) required"})
+        if path == "/api/admin/users/delete" and uid == admin["id"]:
+            return self._json(400, {"error": "you cannot delete yourself"})
+        if path != "/api/admin/users/password" and not srv.authDb.get_user_by_id(uid):
+            return self._json(404, {"error": "user not found"})
+        if path == "/api/admin/users/password":
+            # ponytail: old JWTs of this user stay valid until they expire (no revocation column)
+            if not srv.authDb.set_password(uid, body.get("password", "")):
+                return self._json(404, {"error": "user not found"})
+            return self._json(200, {"ok": True})
+        if path == "/api/admin/users/languages":
+            return self._json(200, {"languages": srv.authDb.set_user_languages(uid, body.get("languages"))})
+        deleted = srv.labelStore.delete_user(uid)  # labels first, then the account
+        srv.authDb.delete_user(uid)
+        return self._json(200, {"ok": True, "deleted_labels": deleted})
+
+    def _post(self):
         path = self.path.split("?", 1)[0]
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -527,8 +639,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "/api/export",
             "/api/auth/signup",
             "/api/auth/login",
+            "/api/auth/consent",
             "/api/user/languages",
             "/api/admin/set_admin",
+            "/api/admin/users/create",
+            "/api/admin/users/password",
+            "/api/admin/users/languages",
+            "/api/admin/users/delete",
         )
         if path not in allowed_posts:
             return self._json(404, {"error": "not found"})
@@ -538,35 +655,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 user = self._get_auth_user()
                 if not user:
                     return self._json(401, {"error": "unauthorized"})
+                if user.get("consent_version") != CONSENT_VERSION:
+                    return self._json(403, CONSENT_REQUIRED)
                 # Per-user export via new label store
                 if hasattr(srv, "labelStore"):
-                    try:
-                        user_labels = srv.labelStore.export_user(user["id"], user["username"])
-                    except Exception as e:
-                        return self._json(500, {"error": str(e)})
+                    user_labels = srv.labelStore.export_user(user["id"], user["username"])
 
                     try:
                         export_body = json.loads(raw.decode("utf-8")) if raw else {}
-                    except Exception:
+                    except ValueError:
                         export_body = {}
                     allow_partial = bool(export_body.get("allow_partial", False))
 
-                    missing = sum(1 for i in srv.items if i["item_id"] not in user_labels)
+                    # only the user's own languages count (a dev-only labeller must not see pilot as "missing")
+                    scope = user_scope(srv.items, user.get("languages"))
+                    scope_ids = {i["item_id"] for i in scope}
+                    done = {k: v for k, v in user_labels.items() if k in scope_ids}
+                    missing = len(scope) - len(done)
                     if missing and not allow_partial:
                         return self._json(409, {
                             "error": f"{missing} item(s) still unlabelled",
                             "missing": missing,
-                            "completed": len(user_labels),
-                            "total": len(srv.items),
+                            "completed": len(done),
+                            "total": len(scope),
                         })
 
-                    recs = [{**r, "annotator_id": user["username"]} for r in user_labels.values()]
-                    items_to_export = [it for it in srv.items if it["item_id"] in user_labels] if (missing and allow_partial) else srv.items
+                    recs = [{**r, "annotator_id": user["username"]} for r in done.values()]
+                    items_to_export = [it for it in scope if it["item_id"] in done] if (missing and allow_partial) else scope
                     csv_text = self._build_csv(items_to_export, recs)
                     outDir = Path(srv.dataDir) / "export"
                     outDir.mkdir(exist_ok=True)
                     out = outDir / f"{user['username']}_labels.csv"
-                    out.write_text(csv_text, encoding="utf-8")
+                    out.write_text(csv_text, encoding="utf-8", newline="")
                     return self._json(200, {
                         "path": str(out),
                         "rows": len(recs),
@@ -576,7 +696,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     })
                 else:
                     with store.lock:
-                        res = exportLabels(srv.dataDir, srv.items, store, srv.sha, srv.clock)
+                        res = exportLabels(srv.dataDir, srv.devItems, store, srv.sha, srv.clock)
                         try:
                             csv_text = Path(res["path"]).read_text("utf-8")
                             res["csv"] = csv_text
@@ -593,7 +713,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
             # Auth: Signup
             if path == "/api/auth/signup":
-                user = srv.authDb.create_user(body.get("username", ""), body.get("password", ""))
+                if not self._consent_given(body):
+                    return self._json(400, CONSENT_REQUIRED)
+                user = srv.authDb.create_user(body.get("username", ""), body.get("password", ""),
+                                              consent_version=CONSENT_VERSION)
                 token = srv.jwtMgr.create_token(user["id"], user["username"])
                 return self._json(200, {"token": token, "user": user})
 
@@ -602,6 +725,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 user = srv.authDb.verify_user(body.get("username", ""), body.get("password", ""))
                 token = srv.jwtMgr.create_token(user["id"], user["username"])
                 return self._json(200, {"token": token, "user": user})
+
+            # Auth: accept the current consent text (admin-created accounts and reworded consent)
+            if path == "/api/auth/consent":
+                user = self._get_auth_user()
+                if not user:
+                    return self._json(401, {"error": "unauthorized"})
+                if not self._consent_given(body):
+                    return self._json(400, CONSENT_REQUIRED)
+                srv.authDb.set_consent(user["id"], CONSENT_VERSION)
+                return self._json(200, {"ok": True, "consent_version": CONSENT_VERSION})
 
             # User Languages Selection
             if path == "/api/user/languages":
@@ -620,10 +753,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 new_val = body.get("is_admin")
                 if not isinstance(target_id, int) or not isinstance(new_val, bool):
                     return self._json(400, {"error": "user_id (int) and is_admin (bool) required"})
+                if not new_val:
+                    if target_id == admin["id"]:
+                        return self._json(400, {"error": "you cannot remove your own admin access"})
+                    others = [u for u in srv.authDb.list_all_users() if u["is_admin"] and u["id"] != target_id]
+                    if not others:
+                        return self._json(400, {"error": "at least one admin must remain"})
                 found = srv.authDb.set_admin(target_id, new_val)
                 if not found:
                     return self._json(404, {"error": "user not found"})
                 return self._json(200, {"ok": True, "user_id": target_id, "is_admin": new_val})
+
+            if path.startswith("/api/admin/users/"):
+                admin = self._require_admin()
+                if admin is None:
+                    return
+                return self._admin_users_post(path, body, admin)
 
             if path == "/api/annotator":
                 if hasattr(srv, "labelStore"):
@@ -644,6 +789,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 user = self._get_auth_user()
                 if not user:
                     return self._json(401, {"error": "unauthorized"})
+                if user.get("consent_version") != CONSENT_VERSION:
+                    return self._json(403, CONSENT_REQUIRED)
                 try:
                     rec = srv.labelStore.record(
                         user["id"], user["username"],
@@ -653,7 +800,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     prog = srv.labelStore.progress(user["id"])
                 except LabelError as e:
                     return self._json(400, {"error": str(e)})
-                return self._json(200, {"record": rec, "progress": prog})
+                return self._json(200, {
+                    "record": rec, "progress": prog,
+                    "synced": rec["synced"],
+                    "pending": rec["pending"],
+                })
             else:
                 # Legacy single-annotator path
                 if store.annotator is None:
@@ -687,8 +838,8 @@ def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, 
     if callable(host) and clock == time.time:
         clock, host = host, "127.0.0.1"
     dataDir = Path(dataDir)
-    items, sha = loadSheet(dataDir / "dev_en.csv")
-    store = LabelStore(dataDir, items, sha, clock)
+    items, devItems, sha = loadSheets(dataDir)
+    store = LabelStore(dataDir, devItems, sha, clock)
     try:
         srv = Server((host, port), Handler)
     except OSError:
@@ -696,6 +847,7 @@ def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, 
             raise
         srv = Server((host, 0), Handler)
     srv.dataDir, srv.items, srv.sha, srv.store, srv.clock = dataDir, items, sha, store, clock
+    srv.devItems = devItems
     srv.authDb = authDb if authDb is not None else get_auth_db(dataDir / "users.db")
     srv.jwtMgr = jwtMgr if jwtMgr is not None else JWTManager(dataDir / ".jwt_secret")
     # Per-user label store matches authDb mode (Supabase if SupabaseAuthDB, else SQLite)
@@ -712,13 +864,27 @@ def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=str(HERE.parent / "data"))
-    # PORT env var is set by Railway (and other PaaS); --port overrides it; fallback 8765 for local
+    # PORT env var is set by Render/Railway (and other PaaS); --port overrides it; fallback 8765 for local
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
-    # HOST env var allows binding to 0.0.0.0 in production without code changes
-    ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+    # Automatically bind 0.0.0.0 in cloud environments (Render, Railway, etc.), 127.0.0.1 for local
+    default_host = "0.0.0.0" if ("PORT" in os.environ or "RENDER" in os.environ) else "127.0.0.1"
+    ap.add_argument("--host", default=os.environ.get("HOST", default_host))
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--make-admin", metavar="USERNAME", help="Grant admin to this user then exit")
+    ap.add_argument("--ping-db", action="store_true", help="Ping the database once to check connectivity then exit")
     a = ap.parse_args(argv)
+
+    if a.ping_db:
+        db = get_auth_db(Path(a.data) / "users.db")
+        backend = "Supabase" if isinstance(db, SupabaseAuthDB) else "SQLite"
+        target = getattr(db, "url", str(Path(a.data) / "users.db"))
+        print(f"Pinging {backend} database ({target})...")
+        if hasattr(db, "ping") and db.ping():
+            print(f"OK: {backend} database responded successfully.")
+            return 0
+        else:
+            print(f"ERROR: {backend} database failed to respond.", file=sys.stderr)
+            return 2
 
     if a.make_admin:
         db = get_auth_db(Path(a.data) / "users.db")
@@ -728,7 +894,7 @@ def main(argv=None):
             print(f"ERROR: user '{a.make_admin}' not found", file=sys.stderr)
             return 2
         db.set_admin(match["id"], True)
-        print(f"✓ '{match['username']}' is now an admin.")
+        print(f"OK: '{match['username']}' is now an admin.")  # ASCII: Windows consoles are often cp1252
         return 0
     try:
         srv = makeServer(a.data, a.port, a.host)
@@ -738,12 +904,18 @@ def main(argv=None):
     host_display = a.host if a.host != "0.0.0.0" else "127.0.0.1"
     url = f"http://{host_display}:{srv.server_address[1]}/"
     print(f"DevSetLabel running at {url}", flush=True)
+
+    keepalive = DatabaseKeepAlive(srv.authDb)
+    keepalive.start()
+
     if not a.no_browser:
         webbrowser.open(url)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        keepalive.stop()
     return 0
 
 

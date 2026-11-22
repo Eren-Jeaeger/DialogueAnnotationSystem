@@ -3,6 +3,6 @@ builder = "nixpacks"
 
 [deploy]
 startCommand = "python interface/app.py --no-browser"
-healthcheckPath = "/api/languages"
+healthcheckPath = "/api/ping"
 healthcheckTimeout = 30
 restartPolicyType = "on_failure"

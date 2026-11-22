@@ -15,6 +15,7 @@ import pytest
 from pathlib import Path
 
 import app
+from conftest import consentBody
 from auth import AuthDB, JWTManager
 from test_auth_api import DummySocket, call_handler
 
@@ -53,14 +54,14 @@ def test_full_user_and_admin_flow_with_crash_recovery(test_env):
     # 1. Signup and Login for Annotator 1 (Alice) and Annotator 2 (Bob)
     # -------------------------------------------------------------------------
     _, _, data_a, _ = call_handler(
-        srv, "POST", "/api/auth/signup", {"username": "alice", "password": "alicePassword1!"}
+        srv, "POST", "/api/auth/signup", {"username": "alice", "password": "alicePassword1!", **consentBody()}
     )
     token_a = data_a["token"]
     user_a = data_a["user"]
     assert user_a["username"] == "alice"
 
     _, _, data_b, _ = call_handler(
-        srv, "POST", "/api/auth/signup", {"username": "bob", "password": "bobPassword1!"}
+        srv, "POST", "/api/auth/signup", {"username": "bob", "password": "bobPassword1!", **consentBody()}
     )
     token_b = data_b["token"]
     user_b = data_b["user"]

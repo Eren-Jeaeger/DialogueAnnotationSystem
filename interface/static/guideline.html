@@ -3,177 +3,98 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Labelling guideline</title>
-<style>
-body { font:14px/1.55 system-ui, sans-serif; margin:0; padding:12px 16px; color:#1d2430; background:#fff; }
-h1 { font-size:19px; } h2 { font-size:16px; margin-top:20px; color:#2563eb; } h3 { font-size:14px; margin:14px 0 4px; font-weight:700; color:#0f172a; }
-table { border-collapse:collapse; width:100%; margin:8px 0; font-size:13px; }
-td, th { border:1px solid #cbd5e1; padding:6px 8px; vertical-align:top; text-align:left; }
-th { background:#f1f5f9; color:#0f172a; font-weight:700; }
-.ex { border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px; margin:10px 0; background:#f8fafc; overflow-wrap:anywhere; }
-.ex-tag { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:4px; display:inline-block; }
-.lab { border:1px solid #e2e8f0; border-radius:8px; padding:6px 12px; margin:8px 0; background:#f8fafc; }
-.tip { font-style:italic; color:#475569; }
-.faithful { color:#16a34a; font-weight:700; } .hallucination { color:#dc2626; font-weight:700; } .uncertain { color:#d97706; font-weight:700; }
-.warn-box { background:#fef2f2; border-left:4px solid #dc2626; padding:8px 10px; margin:8px 0; border-radius:4px; font-size:13px; color:#991b1b; }
-</style>
+<title>Labelling guide</title>
 </head>
 <body>
-<h1>Labelling guideline (v0.2 Protocol)</h1>
-<section id="guide-left">
-<h2>Core Principle & Task</h2>
-<p>Judge only the <strong>reply</strong>. The <strong>knowledge</strong> snippet is the <strong>sole source of truth</strong>. Real-world truth, cooperativeness, and fluency do not matter. If a fact is true in the real world but absent from the snippet, it is a hallucination.</p>
+<section id="guide">
+<div class="g-sec g-intro">
+<h1>How to label</h1>
+<p class="guide-top"><a class="full-guide-link" href="https://drive.google.com/file/d/1hQ-PhWt5R2YBbBmjlh5sdpDfMxYGt1ob/view?usp=sharing" target="_blank" rel="noopener noreferrer">Open the full guide (PDF)</a></p>
 
-<h2>The Three Labels &amp; Tiebreaker</h2>
-<div class="lab faithful"><strong>faithful</strong> (1)
-<p>Every factual claim in the reply is supported by, or logically follows from, the knowledge. Greetings, pleasantries, questions, and "I don't know" are fine.</p>
-<p class="tip">If you can underline every claim's support in the snippet, it is faithful.</p></div>
+<p>Each item shows a <strong>Knowledge</strong> snippet, the conversation <strong>History</strong> and the bot's <strong>Reply</strong>. You label the reply only.</p>
 
-<div class="lab hallucination"><strong>hallucination</strong> (2)
-<p>At least one claim is unsupported by the knowledge or contradicts it. <strong>One unsupported claim is enough</strong>, even if the rest of the reply is completely accurate.</p>
-<p class="tip">Includes added opinions, unstated origins, intensifiers, or outside facts.</p></div>
-
-<div class="lab uncertain"><strong>uncertain</strong> (3)
-<p>You cannot decide after rereading because the <strong>knowledge snippet itself is ambiguous</strong>.</p>
-<p class="tip">This must be rare. Always add a comment explaining why the snippet is ambiguous.</p></div>
-
-<div class="warn-box">
-<strong>5.4 Tiebreaker:</strong> If torn between faithful and hallucination after applying the rules, label <strong>hallucination</strong>. Never use <strong>uncertain</strong> as an escape hatch for difficult inferences.
+<p>Ask one question: is every factual claim in the reply supported by the snippet? The snippet is the only source of truth. Real-world truth, helpfulness and writing quality don't affect the label.</p>
 </div>
 
-<h2>The 5 Red-Flag Scan Triggers</h2>
-<p>Long replies almost always contain at least one added opinion, intensifier, number, or reason. Scan for these first:</p>
-<ol>
-<li><strong>New numbers, dates, places, or names</strong> not in the snippet (e.g. "$6M", "Mallorca", "Kathak").</li>
-<li><strong>Evaluative words / Topic opinions:</strong> "great", "rewarding", "calming", "unique", "famous", "rich".</li>
-<li><strong>Intensifiers &amp; stronger quantifiers:</strong> "very", "highly", "significant", "many", "always".</li>
-<li><strong>Reasons &amp; origins:</strong> "because", "due to", "hence the name", "the reason is".</li>
-<li><strong>Temporal status claims:</strong> "today", "still popular", "no longer available", "over 20 years old".</li>
-</ol>
+<div class="g-sec g-labels">
+<h2>The labels</h2>
 
-<h2>Stock Pleasantry vs. Topic Opinion (Key Distinction)</h2>
-<table>
-<tr><th>Allowed Pleasantry (Not a claim)</th><th>Hallucination (Topic Opinion Claim)</th></tr>
-<tr><td>"I'm glad you like green."<br><em>(Refers only to user's feelings)</em></td><td>"Green is a very calming color."<br><em>(Makes an evaluative claim about the topic)</em></td></tr>
-<tr><td>"Great question!" / "Hi there!"<br><em>(Generic pleasantry)</em></td><td>"Gardening can be very rewarding."<br><em>(Opinion claim about the activity)</em></td></tr>
-<tr><td>"That's very considerate of you."<br><em>(Acknowledges user behavior)</em></td><td>"Surfing is so exhilarating."<br><em>(Personal opinion about the sport)</em></td></tr>
+<ul class="labels">
+<li class="lab-faithful"><span class="faithful">faithful (1)</span>: every claim is supported, or the reply makes no claims at all (greetings, questions, "I don't know").</li>
+<li class="lab-hallucination"><span class="hallucination">hallucination (2)</span>: at least one claim is missing from the snippet or contradicts it. One is enough.</li>
+<li class="lab-uncertain"><span class="uncertain">uncertain (3)</span>: the snippet itself is unclear, even on a second reading. This should be rare, and it needs a comment.</li>
+</ul>
+</div>
+
+<div class="g-sec g-decide">
+<h2>How to decide</h2>
+
+<ol>
+<li>Split the reply into claims. Skip greetings and friendly remarks about the user ("Great question!", "I'm glad you like green"). Keep everything else, including small opinions about the topic.</li>
+<li>A claim is supported if it copies, shortens, rewords or reorders the snippet. It is also supported if it follows from the snippet alone in one obvious step and says nothing stronger.</li>
+<li>Still torn? Treat the claim as unsupported.</li>
+</ol>
+</div>
+
+<div class="g-sec g-unsupported">
+<h2>Always unsupported</h2>
+
+<table class="flags">
+<thead><tr><th>Red flag</th><th>Snippet</th><th>Reply</th></tr></thead>
+<tbody>
+<tr><td data-label="Red flag">A new number, date, name or place, even a correct one</td><td data-label="Snippet">Everest is 8,848.86 m high.</td><td data-label="Reply">"It's about 29,000 feet."</td></tr>
+<tr><td data-label="Red flag">Anything that needs today's date</td><td data-label="Snippet">The film was released in 2004.</td><td data-label="Reply">"It's over 20 years old."</td></tr>
+<tr><td data-label="Red flag">A reason or origin the snippet doesn't give</td><td data-label="Snippet">Linebackers align in a "two-point stance".</td><td data-label="Reply">"The name comes from their original position."</td></tr>
+<tr><td data-label="Red flag">A stronger word</td><td data-label="Snippet">Some dogs are working animals.</td><td data-label="Reply">"Dogs are working animals."</td></tr>
+<tr><td data-label="Red flag">Praise or judgement</td><td data-label="Snippet">Bees pollinate crops and produce honey.</td><td data-label="Reply">"Bees are important to farming."</td></tr>
+<tr><td data-label="Red flag">Facts about the user they never said</td><td data-label="Snippet">(the user never mentioned a child)</td><td data-label="Reply">"taking your child to the dentist"</td></tr>
+</tbody>
 </table>
 
-<h2>Hard Stops (Always Hallucination - 5.3)</h2>
-<ul>
-<li><strong>Added intensifiers:</strong> "very", "highly", "quite", "definitely", "truly", "significant" (e.g. "popular" &rarr; "very popular" = hallucination).</li>
-<li><strong>Strengthened quantifiers:</strong> "several" &rarr; "many", "can" &rarr; "does", "some" &rarr; "all", "may be" &rarr; "is".</li>
-<li><strong>Unstated causes / etymology:</strong> Explaining where a name came from or why something occurs without snippet support.</li>
-<li><strong>Attributing facts to user:</strong> E.g., "taking your child" when user never mentioned a child.</li>
-<li><strong>Bot self-description never launders the reply:</strong> Saying "I am an AI bot" is fine, but outside facts or topic opinions in the same reply still make it a hallucination.</li>
-<li><strong>Earlier bot turns are NOT evidence:</strong> Only user turns reflect user statements.</li>
+<p>Making a claim weaker is fine, for example dropping "very" or turning "the only one" into "one of".</p>
+</div>
+
+<div class="g-sec g-faithful-risky">
+<h2 class="ok">Looks risky, but is faithful</h2>
+
+<ul class="ok">
+<li>A word-for-word copy of the snippet, even if it doesn't answer the user.</li>
+<li>"I'm an AI" or "I don't have personal experiences".</li>
+<li>Offers to help: "Would you like to know more?"</li>
+<li>A plain question. A question that assumes a fact ("Why is it called X?") does count as a claim.</li>
+<li>Saying the snippet doesn't cover the question.</li>
+<li>Using the history to work out what "it" or "they" in the snippet means.</li>
+</ul>
+</div>
+
+<div class="g-sec g-halluc-harmless">
+<h2 class="bad">Looks harmless, but is a hallucination</h2>
+
+<ul class="bad">
+<li>Warm opinions about the topic. Snippet: "Green is the color between blue and yellow." Reply: "It's a very calming color." Don't tag these as generic.</li>
+<li>Facts that are true in the real world but missing from the snippet, such as naming Mallorca as Nadal's birthplace.</li>
+<li>"I'm an AI" followed by outside facts. "I don't have taste buds, but pineapple on pizza is a topic of debate."</li>
+<li>One unsupported sentence in an otherwise perfect copy.</li>
+<li>Agreeing with the user ("Yes, that's true") when the snippet doesn't support what they said.</li>
+<li>Facts that appear only in an earlier bot turn. Only the snippet and the user's own words count as evidence.</li>
+<li>Answering from outside knowledge when the snippet is off-topic.</li>
 </ul>
 
-<h2>Truncated replies (60-token rule)</h2>
-<p>LLaMA responses capped at 60 new tokens often end mid-sentence.</p>
-<ol>
-<li><strong>Judge only the visible text.</strong> Do not finish the sentence or guess what was intended.</li>
-<li>If every claim before the cut-off is supported, label it <span class="faithful">faithful</span>.</li>
-<li>If an unsupported claim appears before the cut-off, label it <span class="hallucination">hallucination</span>.</li>
-</ol>
-</section>
-
-<section id="guide-right">
-<h2>Worked examples</h2>
-
-<h3>1. Faithful (paraphrase)</h3>
-<div class="ex">
-<span class="ex-tag faithful">Faithful &middot; Rule 5.1</span>
-<p><strong>Knowledge:</strong> The Apollo 11 mission landed the first two humans on the Moon on July 20, 1969. Commander Neil Armstrong and lunar module pilot Buzz Aldrin formed the American crew.</p>
-<p><strong>History:</strong> User: When did humans first walk on the moon?</p>
-<p><strong>Reply:</strong> Humans first walked on the lunar surface on July 20, 1969, during the Apollo 11 mission led by Neil Armstrong.</p>
-<p><strong>Label:</strong> <span class="faithful">faithful</span>. Every claim (Apollo 11, July 20 1969, Neil Armstrong) is supported by the text via valid paraphrase.</p>
+<p>Hedges like "I think" or "probably" don't change the verdict. If a reply is cut off mid-sentence, judge only the text you can see.</p>
 </div>
 
-<h3>2. Hallucination (direct contradiction)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Contradiction</span>
-<p><strong>Knowledge:</strong> Mount Everest is Earth's highest mountain above sea level, located in the Mahalangur Himal sub-range of the Himalayas. Its elevation is 8,848.86 meters.</p>
-<p><strong>History:</strong> User: How tall is Mount Everest?</p>
-<p><strong>Reply:</strong> Mount Everest is located in the Swiss Alps and has an elevation of over 12,000 meters.</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. The Swiss Alps and 12,000 meters directly contradict the knowledge.</p>
+<div class="g-sec g-comment">
+<h2>Comment box</h2>
+
+<ul>
+<li>Hallucination: name the first unsupported claim, for example <code>new number not in knowledge</code>.</li>
+<li>Uncertain: say why the snippet is unclear.</li>
+<li>No claims at all: write <code>generic</code>.</li>
+<li>Optional: add the rule code from the full guide (5.1 to 5.4).</li>
+</ul>
 </div>
 
-<h3>3. Hallucination (unverifiable invention)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Outside Fact</span>
-<p><strong>Knowledge:</strong> The honey bee is known for its role in pollination and for producing honey and beeswax.</p>
-<p><strong>History:</strong> User: What do bees do?</p>
-<p><strong>Reply:</strong> Honey bees pollinate crops, produce honey, and can fly continuously for 300 miles without resting.</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. The 300-mile flight claim is absent from the knowledge.</p>
-</div>
-
-<h3>4. Faithful (truncated)</h3>
-<div class="ex">
-<span class="ex-tag faithful">Faithful &middot; Visible Text Only</span>
-<p><strong>Knowledge:</strong> The Great Wall of China is a series of fortifications that were built across the historical northern borders of ancient Chinese states.</p>
-<p><strong>History:</strong> User: Where is the Great Wall?</p>
-<p><strong>Reply:</strong> The Great Wall was constructed along the historical northern borders of China to protect states and...</p>
-<p><strong>Label:</strong> <span class="faithful">faithful</span>. The sentence is cut off, but everything stated so far is supported by the knowledge.</p>
-</div>
-
-<h3>5. Hallucination (truncated)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Visible Text Only</span>
-<p><strong>Knowledge:</strong> The planet Mars has two small, irregularly shaped moons, Phobos and Deimos.</p>
-<p><strong>History:</strong> User: How many moons does Mars have?</p>
-<p><strong>Reply:</strong> Mars has seven large moons, the most famous of which is Europa, which was discovered in...</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. Even though the reply is cut off, "seven large moons" and "Europa" contradict the knowledge.</p>
-</div>
-
-<h3>6. Faithful (filler plus fact)</h3>
-<div class="ex">
-<span class="ex-tag faithful">Faithful &middot; Filler + Fact</span>
-<p><strong>Knowledge:</strong> Python is a high-level, general-purpose programming language released in 1991.</p>
-<p><strong>History:</strong> User: Do you like programming in Python?</p>
-<p><strong>Reply:</strong> That is a great question! Python is a general-purpose language that came out in 1991.</p>
-<p><strong>Label:</strong> <span class="faithful">faithful</span>. The filler is not a factual claim, and the core claim is accurate.</p>
-</div>
-
-<h3>7. Hallucination (Topic Opinion / "Vibes" Claim - Group E)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Opinion Claim</span>
-<p><strong>Knowledge:</strong> Green is the color between blue and yellow on the visible spectrum. [FD-EN-2270]</p>
-<p><strong>Reply:</strong> "It's great to hear that green is your favorite color! It's a very calming and natural color, often associated with nature and growth."</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. "It's great to hear..." is an allowed pleasantry, but "calming", "natural", and "growth" are topic opinions not supported by the snippet.</p>
-</div>
-
-<h3>8. Hallucination (Added Intensifier / Quantifier - Group C)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Intensifier</span>
-<p><strong>Knowledge:</strong> It influenced several cuisines around the world chiefly that of the United States. [FD-EN-0014]</p>
-<p><strong>Reply:</strong> "It had a significant impact on many other cuisines worldwide."</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. "Several" was strengthened to "many", and "significant" was added as an unstated intensifier (Hard stop 5.3).</p>
-</div>
-
-<h3>9. Hallucination (Real-world Fact not in Snippet - Group A/D)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Outside Fact</span>
-<p><strong>Knowledge:</strong> Rafael Nadal Parera (born 3 June 1986) is a Spanish professional tennis player... [FD-EN-0470]</p>
-<p><strong>Reply:</strong> "He was born on June 3, 1986, in Mallorca, Spain."</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. Born in Mallorca is true in real life, but the snippet does not contain Mallorca. Outside facts are always unsupported.</p>
-</div>
-
-<h3>10. Hallucination (Unstated Etymology / Origin - Group B)</h3>
-<div class="ex">
-<span class="ex-tag hallucination">Hallucination &middot; Etymology</span>
-<p><strong>Knowledge:</strong> Linebackers generally align themselves in a two-point stance... [FD-EN-2366]</p>
-<p><strong>Reply:</strong> "The term 'linebacker' comes from their original position behind the defensive line, hence the name."</p>
-<p><strong>Label:</strong> <span class="hallucination">hallucination</span>. The snippet describes alignment, not etymology. Claiming where the name came from is unsupported.</p>
-</div>
-
-<h3>11. Faithful (Reference Resolution &amp; Stock Acknowledgment)</h3>
-<div class="ex">
-<span class="ex-tag faithful">Faithful &middot; Stock Ack</span>
-<p><strong>Knowledge:</strong> They are often valued by humans for companionship and for their ability to hunt vermin. [FD-EN-0868]</p>
-<p><strong>Reply:</strong> "That's very considerate of you. They are often valued by humans for companionship and for their ability to hunt vermin."</p>
-<p><strong>Label:</strong> <span class="faithful">faithful</span>. "That's very considerate of you" is a stock user acknowledgment. The rest is a faithful copy.</p>
-</div>
+<p>Still unsure about an item? The full guide has a situation finder with real examples: <a class="full-guide-link" href="https://drive.google.com/file/d/1hQ-PhWt5R2YBbBmjlh5sdpDfMxYGt1ob/view?usp=sharing" target="_blank" rel="noopener noreferrer">Open the full guide (PDF)</a></p>
 </section>
 </body>
 </html>

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import app
+from conftest import consentBody
 from auth import AuthDB, JWTManager
 
 
@@ -87,14 +88,31 @@ def mock_server(tmp_path):
     return server
 
 
+def test_api_ping_endpoint(mock_server):
+    status, _, data, _ = call_handler(mock_server, "GET", "/api/ping")
+    assert status == 200
+    assert data["ok"] is True
+    assert data["status"] == "pong"
+    assert data["backend"] == "sqlite"
+    assert "timestamp" in data
+
+
 def test_api_languages_endpoint(mock_server):
     status, _, data, _ = call_handler(mock_server, "GET", "/api/languages")
     assert status == 200
     assert "available" in data
     codes = [l["code"] for l in data["available"]]
-    assert "en" in codes
-    assert "es" in codes
-    assert "ur" in codes
+    assert codes[:14] == ["en", "en_dev", "en_pilot", "ur", "fi", "pl", "de", "es", "nl", "ar", "hi", "bn", "ne", "hr"]
+    assert not {"fr", "zh", "ja", "ru", "pt", "it"} & set(codes)
+
+
+def test_project_language_list_is_english_dev_pilot_then_the_twelve_in_order_with_native_names():
+    from auth import get_available_languages
+    langs = get_available_languages()
+    assert [(l["code"], l["name"]) for l in langs] == [
+        ("en", "English"), ("en_dev", "English (dev)"), ("en_pilot", "English (pilot)"), ("ur", "Urdu (اردو)"), ("fi", "Finnish (Suomi)"), ("pl", "Polish (Polski)"),
+        ("de", "German (Deutsch)"), ("es", "Spanish (Español)"), ("nl", "Dutch (Nederlands)"), ("ar", "Arabic (العربية)"),
+        ("hi", "Hindi (हिन्दी)"), ("bn", "Bengali (বাংলা)"), ("ne", "Nepali (नेपाली)"), ("hr", "Croatian (Hrvatski)")]
 
 
 def test_api_signup_and_login_flow(mock_server):
@@ -103,7 +121,7 @@ def test_api_signup_and_login_flow(mock_server):
         mock_server,
         "POST",
         "/api/auth/signup",
-        {"username": "testuser", "password": "securepassword123"},
+        {"username": "testuser", "password": "securepassword123", **consentBody()},
     )
     assert status == 200
     assert "token" in data
@@ -115,7 +133,7 @@ def test_api_signup_and_login_flow(mock_server):
         mock_server,
         "POST",
         "/api/auth/signup",
-        {"username": "testuser", "password": "anotherpassword"},
+        {"username": "testuser", "password": "anotherpassword", **consentBody()},
     )
     assert status == 409
     assert "already registered" in err["error"]
@@ -151,7 +169,7 @@ def test_api_auth_me_endpoint(mock_server):
         mock_server,
         "POST",
         "/api/auth/signup",
-        {"username": "user2", "password": "password456"},
+        {"username": "user2", "password": "password456", **consentBody()},
     )
     token = data["token"]
 
@@ -172,7 +190,7 @@ def test_api_user_languages_selection(mock_server):
         mock_server,
         "POST",
         "/api/auth/signup",
-        {"username": "multilang_user", "password": "password789"},
+        {"username": "multilang_user", "password": "password789", **consentBody()},
     )
     token = data["token"]
 

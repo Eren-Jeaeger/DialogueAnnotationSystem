@@ -80,10 +80,24 @@
     return QUIPS[(done / 15) % QUIPS.length];
   }
 
+  // "saved" only once the server confirmed it AND nothing of this user is still queued for Supabase
+  function saveStatus(synced, pending) {
+    const n = pending > 0 ? pending : 0;
+    if (synced && n === 0) return { text: "saved", cls: "ok" };
+    return { text: `Not saved to server yet, retrying (${Math.max(n, 1)})`, cls: "warn" };
+  }
+
+  // a chosen code covers items of that language and its sheets: "en" -> en, en_dev, en_pilot.
+  // app.py language_matches() is the same rule (export must count what the screen shows).
+  function languageMatches(itemLanguage, code) {
+    const lang = String(itemLanguage || "").toLowerCase().trim();
+    const c = String(code || "").toLowerCase().trim();
+    return !!c && (lang === c || lang.startsWith(c + "_"));
+  }
+
   function filterItemsByLanguages(items, languages) {
     if (!languages || !Array.isArray(languages) || languages.length === 0) return items;
-    const langSet = new Set(languages.map((l) => String(l).toLowerCase().trim()));
-    const filtered = items.filter((it) => it && it.language && langSet.has(String(it.language).toLowerCase().trim()));
+    const filtered = items.filter((it) => it && languages.some((c) => languageMatches(it.language, c)));
     return filtered.length > 0 ? filtered : items;
   }
 
@@ -92,9 +106,16 @@
     if (!activeLanguage || activeLanguage === "all") {
       return filterItemsByLanguages(items, selectedLanguages);
     }
-    const target = String(activeLanguage).toLowerCase().trim();
-    return items.filter((it) => it && it.language && String(it.language).toLowerCase().trim() === target);
+    return items.filter((it) => it && languageMatches(it.language, activeLanguage));
   }
 
-  return { CLASSES, nextUnlabelled, historyTurns, keyAction, progress, clampDelta, MILESTONES, MILESTONE_MSGS, QUIPS, milestoneCrossed, milestoneMessage, quipFor, filterItemsByLanguages, filterItemsByActiveLanguage };
+  function normalTheme(v) {
+    return v === "light" ? "light" : "dark";
+  }
+
+  function nextTheme(t) {
+    return normalTheme(t) === "light" ? "dark" : "light";
+  }
+
+  return { normalTheme, nextTheme, CLASSES, nextUnlabelled, historyTurns, keyAction, progress, clampDelta, MILESTONES, MILESTONE_MSGS, QUIPS, milestoneCrossed, milestoneMessage, quipFor, saveStatus, languageMatches, filterItemsByLanguages, filterItemsByActiveLanguage };
 });

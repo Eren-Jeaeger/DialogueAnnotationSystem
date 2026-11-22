@@ -127,3 +127,44 @@ def test_get_auth_db_auto_detection(tmp_path, monkeypatch):
     assert isinstance(db2, SupabaseAuthDB)
     assert db2.url == "https://xyz.supabase.co"
     assert db2.key == "sb-key-123"
+
+
+def test_sqlite_ping(tmp_path):
+    db = SQLiteAuthDB(tmp_path / "test.db")
+    assert db.ping() is True
+
+
+def test_supabase_ping_success_and_fallback(mock_supabase):
+    # Success on first attempt (/languages)
+    mock_resp1 = MagicMock()
+    mock_resp1.ok = True
+    mock_supabase.session.get.return_value = mock_resp1
+    assert mock_supabase.ping() is True
+
+    # Failure on first, success on fallback (/users)
+    mock_resp_fail = MagicMock()
+    mock_resp_fail.ok = False
+    mock_resp_ok = MagicMock()
+    mock_resp_ok.ok = True
+    mock_supabase.session.get.side_effect = [mock_resp_fail, mock_resp_ok]
+    assert mock_supabase.ping() is True
+
+    # Both fail
+    mock_supabase.session.get.side_effect = [mock_resp_fail, mock_resp_fail]
+    assert mock_supabase.ping() is False
+
+
+def test_database_keepalive(mock_supabase):
+    from auth import DatabaseKeepAlive
+    mock_resp = MagicMock()
+    mock_resp.ok = True
+    mock_supabase.session.get.return_value = mock_resp
+
+    alive = DatabaseKeepAlive(mock_supabase, interval_seconds=1)
+    assert alive.ping_now() is True
+
+    # Start and quickly stop thread
+    alive.start()
+    assert alive._thread.is_alive()
+    alive.stop()
+    assert not alive._thread.is_alive()
