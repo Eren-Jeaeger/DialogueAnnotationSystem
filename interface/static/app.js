@@ -342,6 +342,13 @@ function render() {
     }
   }
 
+  const isFirst = S.idx <= 0;
+  const isLast = !S.items.length || S.idx >= S.items.length - 1;
+  const p1 = $("prev-btn"); if (p1) p1.disabled = isFirst;
+  const p2 = $("action-prev-btn"); if (p2) p2.disabled = isFirst;
+  const n1 = $("next-btn"); if (n1) n1.disabled = isLast;
+  const n2 = $("action-next-btn"); if (n2) n2.disabled = isLast;
+
   scrollReplySoon();
 }
 
@@ -1017,6 +1024,17 @@ STACKED_MQ.addEventListener("change", () => {
   setGuideState(false);
   if (STACKED_MQ.matches) $("guideline-panel").hidden = false;
 });
+function navPrev() {
+  if (S.idx > 0) goTo(S.idx - 1);
+}
+function navNext() {
+  if (S.idx < S.items.length - 1) goTo(S.idx + 1);
+}
+if ($("prev-btn")) $("prev-btn").addEventListener("click", navPrev);
+if ($("action-prev-btn")) $("action-prev-btn").addEventListener("click", navPrev);
+if ($("next-btn")) $("next-btn").addEventListener("click", navNext);
+if ($("action-next-btn")) $("action-next-btn").addEventListener("click", navNext);
+
 $("export-btn").addEventListener("click", exportNow);
 document.addEventListener("keydown", onKey);
 

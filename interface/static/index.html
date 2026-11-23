@@ -207,7 +207,13 @@
   </button>
   <main id="main">
     <header id="topbar" class="glass">
+      <button id="prev-btn" class="nav-arrow-btn" type="button" title="Previous dialogue (← Left Arrow)" aria-label="Previous dialogue">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
       <span id="item-pos"></span>
+      <button id="next-btn" class="nav-arrow-btn" type="button" title="Next dialogue (→ Right Arrow)" aria-label="Next dialogue">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
       <span id="item-id"></span>
       <span id="item-lang" class="chip"></span>
       <span class="chip">Label: <strong id="current-label">unlabelled</strong></span>
@@ -237,6 +243,19 @@
     </div>
 
     <section id="actions" class="glass">
+    <div class="nav-action-bar">
+      <button id="action-prev-btn" class="action-nav-btn prev" type="button" title="Previous dialogue (← Left Arrow)" aria-label="Previous dialogue">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>Previous dialogue</span>
+        <kbd>←</kbd>
+      </button>
+      <span class="actions-nav-hint">Navigate dialogues</span>
+      <button id="action-next-btn" class="action-nav-btn next" type="button" title="Next dialogue (→ Right Arrow)" aria-label="Next dialogue">
+        <span>Next dialogue</span>
+        <kbd>→</kbd>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
     <div id="buttons">
       <button class="label-btn" data-label="faithful" type="button"><kbd>1</kbd> faithful</button>
       <button class="label-btn" data-label="hallucination" type="button"><kbd>2</kbd> hallucination</button>
