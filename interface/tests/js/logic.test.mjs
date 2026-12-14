@@ -323,3 +323,39 @@ test("languageMatches: exact code or code_sheet, nothing looser", () => {
   assert.equal(L.languageMatches("ne", "en"), false);
   assert.equal(L.languageMatches("eng", "en"), false);
 });
+
+// ---- compulsory practice phase gating ----
+test("gatePracticePhase locks main items until every practice item is labelled", () => {
+  const items = [
+    { item_id: "FD-UR-PRACTICE-1", language: "ur", is_practice: true },
+    { item_id: "FD-UR-PRACTICE-2", language: "ur", is_practice: true },
+    { item_id: "FD-UR-10", language: "ur", is_practice: false },
+    { item_id: "FD-UR-11", language: "ur", is_practice: false },
+  ];
+  const g0 = L.gatePracticePhase(items, {});
+  assert.equal(g0.inPractice, true);
+  assert.equal(g0.practiceDone, 0);
+  assert.equal(g0.practiceTotal, 2);
+  assert.deepEqual(g0.items.map((i) => i.item_id), ["FD-UR-PRACTICE-1", "FD-UR-PRACTICE-2"]);
+
+  const g1 = L.gatePracticePhase(items, { "FD-UR-PRACTICE-1": { label: "faithful" } });
+  assert.equal(g1.inPractice, true);
+  assert.equal(g1.practiceDone, 1);
+  assert.deepEqual(g1.items.map((i) => i.item_id), ["FD-UR-PRACTICE-1", "FD-UR-PRACTICE-2"]);
+
+  const g2 = L.gatePracticePhase(items, {
+    "FD-UR-PRACTICE-1": { label: "faithful" },
+    "FD-UR-PRACTICE-2": { label: "uncertain" },
+  });
+  assert.equal(g2.inPractice, false);
+  assert.equal(g2.practiceDone, 2);
+  assert.deepEqual(g2.items.map((i) => i.item_id), ["FD-UR-10", "FD-UR-11"]);
+});
+
+test("gatePracticePhase passes through unchanged when no practice items exist", () => {
+  const items = [{ item_id: "D1", language: "en_dev" }, { item_id: "D2", language: "en_dev" }];
+  const g = L.gatePracticePhase(items, {});
+  assert.equal(g.inPractice, false);
+  assert.equal(g.practiceTotal, 0);
+  assert.deepEqual(g.items, items);
+});

@@ -358,3 +358,64 @@ def test_languages_with_no_items_fall_back_to_every_item_like_the_screen(srv2):
     label(srv2, "U1", "D-0000")
     st, body = postJson(srv2, "/api/export", {})
     assert st == 409 and body["total"] == 7
+
+
+def test_practice_must_be_completed_before_gold_and_sheet_exports_stay_separate(tmp_path):
+    d = tmp_path / "data"
+    d.mkdir()
+    p_rows = [{**r, "item_id": f"FD-UR-PRACTICE-{i}", "language": "ur"} for i, r in enumerate(makeRows(2, "PU-"))]
+    g_rows = [{**r, "item_id": f"FD-UR-{i}", "language": "ur"} for i, r in enumerate(makeRows(3, "GU-"))]
+    writeSheet(d / "practice_ur.csv", p_rows)
+    writeSheet(d / "gold_ur.csv", g_rows)
+    srv = startServer(d, FakeClock())
+    try:
+        login(srv, "U1")
+        st, state = getJson(srv, "/api/state")
+        assert st == 200
+        assert [i["item_id"] for i in state["items"][:2]] == ["FD-UR-PRACTICE-0", "FD-UR-PRACTICE-1"]
+        assert state["items"][0]["is_practice"] is True
+        assert state["items"][2]["is_practice"] is False
+
+        # Trying to label a gold item before finishing practice returns 403
+        st_block, body_block = postJson(srv, "/api/label", {
+            "item_id": "FD-UR-0", "label": "faithful", "comment": "", "delta": 1.0,
+        })
+        assert st_block == 403
+        assert body_block["practice_remaining"] == 2
+
+        # Finish all practice items first
+        for pid in ("FD-UR-PRACTICE-0", "FD-UR-PRACTICE-1"):
+            st_p, _ = postJson(srv, "/api/label", {
+                "item_id": pid, "label": "faithful", "comment": "", "delta": 1.0,
+            })
+            assert st_p == 200
+
+        # Now gold items are unlocked
+        st_ok, _ = postJson(srv, "/api/label", {
+            "item_id": "FD-UR-0", "label": "hallucination", "comment": "", "delta": 1.0,
+        })
+        assert st_ok == 200
+
+        # Admin per-sheet exports keep practice_ur and gold_ur clean and separate
+        st_p_exp, _, p_csv = adminExport(srv, "practice_ur")
+        st_g_exp, _, g_csv = adminExport(srv, "gold_ur")
+        assert st_p_exp == 200 and st_g_exp == 200
+        p_exp = list(csv.DictReader(io.StringIO(p_csv.decode("utf-8"), newline="")))
+        g_exp = list(csv.DictReader(io.StringIO(g_csv.decode("utf-8"), newline="")))
+        assert [r["item_id"] for r in p_exp] == ["FD-UR-PRACTICE-0", "FD-UR-PRACTICE-1"]
+        assert [r["item_id"] for r in g_exp] == ["FD-UR-0"]
+    finally:
+        stopServer(srv)
+
+
+def test_real_data_folder_has_24_sheets_with_unique_language_and_practice_ids():
+    real_data = _IF.parent / "data"
+    items, _, _ = app.loadSheets(real_data)
+    assert len(items) == 2640  # 12 * (20 practice + 200 gold)
+    ids = [i["item_id"] for i in items]
+    assert len(ids) == len(set(ids))
+    practice = [i for i in items if i["is_practice"]]
+    gold = [i for i in items if not i["is_practice"]]
+    assert len(practice) == 240 and len(gold) == 2400
+    assert all("PRACTICE" in i["item_id"] and f"-{i['language'].upper()}-" in i["item_id"] for i in practice)
+    assert all("PRACTICE" not in i["item_id"] and f"-{i['language'].upper()}-" in i["item_id"] for i in gold)

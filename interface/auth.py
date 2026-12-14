@@ -532,18 +532,32 @@ class SupabaseAuthDB:
 
     def list_all_users(self) -> List[Dict[str, Any]]:
         """Return all users with their languages from Supabase."""
-        try:
-            resp = self.session.get(
-                f"{self.url}/rest/v1/users",
-                params={"select": "id,username,is_admin,created_at,consent_version,consented_at",
-                        "order": "created_at.asc,id.asc"},
-                timeout=10,
-            )
-        except requests.RequestException as e:
-            raise AuthError(f"Could not connect to Supabase: {e}")
-        if not resp.ok:
-            raise AuthError(f"Supabase error ({resp.status_code}): {resp.text}")
-        rows = resp.json()
+        rows: List[Dict[str, Any]] = []
+        page_size = SUPABASE_PAGE_SIZE
+        offset = 0
+        while True:
+            try:
+                resp = self.session.get(
+                    f"{self.url}/rest/v1/users",
+                    params={
+                        "select": "id,username,is_admin,created_at,consent_version,consented_at",
+                        "order": "created_at.asc,id.asc",
+                        "limit": str(page_size),
+                        "offset": str(offset),
+                    },
+                    timeout=10,
+                )
+            except requests.RequestException as e:
+                raise AuthError(f"Could not connect to Supabase: {e}")
+            if not resp.ok:
+                raise AuthError(f"Supabase error ({resp.status_code}): {resp.text}")
+            batch = resp.json()
+            if not isinstance(batch, list):
+                raise AuthError("Supabase returned non-list user payload")
+            rows.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += len(batch)
         users = []
         for row in rows:
             langs = self.get_user_languages(row["id"])
@@ -682,6 +696,7 @@ def get_auth_db(db_path: Path, supabase_url: Optional[str] = None, supabase_key:
 
 
 LANGUAGE_TIMEOUT = 5
+SUPABASE_PAGE_SIZE = 1000
 
 
 def _supabase_languages(auth_db) -> Optional[List[Dict[str, str]]]:

@@ -46,6 +46,7 @@ class StorageUnavailable(Exception):
 
 WRITE_BACKOFF = (0.5, 1.0)  # sleeps between the 3 write attempts
 PENDING_RETRY_SECONDS = 30
+SUPABASE_PAGE_SIZE = 1000  # PostgREST caps single responses at 1,000 rows by default
 
 
 # ---------------------------------------------------------------------------
@@ -337,13 +338,27 @@ class SupabaseLabelStore:
         return False
 
     def _fetch_rows(self, params: Dict[str, str]) -> List[Dict[str, Any]]:
-        try:
-            r = self._rest("GET", "labels", params=params)
-            rows = r.json() if r.ok else None
-        except (OSError, ValueError) as e:  # requests errors are OSErrors too
-            raise StorageUnavailable(f"Supabase fetch failed: {e}")
-        if not r.ok:
-            raise StorageUnavailable(f"Supabase error ({r.status_code}): {r.text[:200]}")
+        rows: List[Dict[str, Any]] = []
+        page_size = SUPABASE_PAGE_SIZE
+        offset = 0
+        base_params = dict(params)
+        if "order" not in base_params:
+            base_params["order"] = "id.asc"
+        while True:
+            page_params = {**base_params, "limit": str(page_size), "offset": str(offset)}
+            try:
+                r = self._rest("GET", "labels", params=page_params)
+                batch = r.json() if r.ok else None
+            except (OSError, ValueError) as e:  # requests errors are OSErrors too
+                raise StorageUnavailable(f"Supabase fetch failed: {e}")
+            if not r.ok:
+                raise StorageUnavailable(f"Supabase error ({r.status_code}): {r.text[:200]}")
+            if not isinstance(batch, list):
+                raise StorageUnavailable("Supabase fetch returned non-list response")
+            rows.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += len(batch)
         return rows
 
     def get_labels(self, user_id: int) -> Dict[str, Dict]:
@@ -460,7 +475,7 @@ class SupabaseLabelStore:
     def export_all(self) -> List[Dict[str, Any]]:
         """Return all labels across all users for admin master export."""
         return self._fetch_rows({"select": "annotator_id,item_id,label,comment,time_spent,timestamp",
-                                 "order": "timestamp.asc"})
+                                 "order": "timestamp.asc,id.asc"})
 
 
 # ---------------------------------------------------------------------------

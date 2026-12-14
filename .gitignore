@@ -28,3 +28,4 @@ env/
 .idea/
 *.swp
 tmp_test*/
+/goldLabels

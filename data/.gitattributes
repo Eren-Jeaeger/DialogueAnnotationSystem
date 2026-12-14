@@ -1,2 +1,2 @@
-# store the pipeline's sheet byte-for-byte (autocrlf would rewrite the newlines inside quoted fields)
-pilot_en.csv -text
+# store the pipeline's sheets byte-for-byte (autocrlf would rewrite the newlines inside quoted fields)
+*.csv -text

@@ -427,6 +427,13 @@ for (const sheet of ["dev_en", "pilot_en"]) {
   const btn = $(sheet === "dev_en" ? "export-dev-btn" : "export-pilot-btn");
   if (btn) btn.addEventListener("click", () => downloadAdminCsv(`/api/admin/export?sheet=${sheet}`, `${sheet}.csv`));
 }
+if ($("export-sheet-btn")) {
+  $("export-sheet-btn").addEventListener("click", () => {
+    const sel = $("export-sheet-select");
+    const sheet = sel ? sel.value : "";
+    if (sheet) downloadAdminCsv(`/api/admin/export?sheet=${encodeURIComponent(sheet)}`, `${sheet}.csv`);
+  });
+}
 
 // ── Toggle admin ──────────────────────────────────────────────────────────────
 async function toggleAdmin(e) {
@@ -461,6 +468,22 @@ async function loadData() {
   }
   usersData = r.data.users || [];
   totalItems = r.data.total_items || 0;
+  const sheets = r.data.sheets || [];
+  if ($("export-dev-btn")) $("export-dev-btn").hidden = !sheets.includes("dev_en");
+  if ($("export-pilot-btn")) $("export-pilot-btn").hidden = !sheets.includes("pilot_en");
+  const sheetWrap = $("export-sheet-wrap");
+  const sheetSel = $("export-sheet-select");
+  if (sheetWrap && sheetSel) {
+    const extraSheets = sheets.filter((s) => s !== "dev_en" && s !== "pilot_en");
+    sheetSel.textContent = "";
+    extraSheets.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = `${s}.csv`;
+      sheetSel.append(opt);
+    });
+    sheetWrap.hidden = extraSheets.length === 0;
+  }
   renderStats();
   renderTable();
 

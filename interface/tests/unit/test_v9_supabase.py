@@ -262,3 +262,85 @@ def test_sqlite_store_reports_synced_and_nothing_pending(tmp_path):
     s = labels.SQLiteLabelStore(tmp_path / "l.db", set(IDS), 3)
     r = s.record(1, "u1", "i1", "faithful", "", 1.0)
     assert r["synced"] is True and r["pending"] == 0
+
+
+def test_supabase_fetch_rows_paginates_past_page_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(labels, "SUPABASE_PAGE_SIZE", 2)
+    pages = [
+        [
+            {"annotator_id": "a1", "item_id": "i1", "label": "faithful", "comment": "", "time_spent": 1.0, "timestamp": "t1"},
+            {"annotator_id": "a1", "item_id": "i2", "label": "uncertain", "comment": "", "time_spent": 1.0, "timestamp": "t2"},
+        ],
+        [
+            {"annotator_id": "a2", "item_id": "i1", "label": "hallucination", "comment": "", "time_spent": 2.0, "timestamp": "t3"},
+            {"annotator_id": "a2", "item_id": "i2", "label": "faithful", "comment": "", "time_spent": 2.0, "timestamp": "t4"},
+        ],
+        [
+            {"annotator_id": "a3", "item_id": "i3", "label": "faithful", "comment": "", "time_spent": 1.5, "timestamp": "t5"},
+        ],
+    ]
+    seen_offsets = []
+
+    class PagedSess:
+        def request(self, method, url, timeout=None, **kw):
+            if method == "GET":
+                off = int(kw["params"]["offset"])
+                seen_offsets.append(off)
+                idx = off // 2
+                return Resp(True, 200, pages[idx] if idx < len(pages) else [])
+            return Resp()
+
+    store = labels.SupabaseLabelStore(
+        "https://mock.supabase.co", "k", set(IDS), 3,
+        data_dir=tmp_path, session=PagedSess(), sleep=lambda s: None, retry_interval=None,
+    )
+    rows = store.export_all()
+    assert len(rows) == 5
+    assert seen_offsets == [0, 2, 4]
+    stats = store.all_stats()
+    assert stats["a1"]["total"] == 2 and stats["a2"]["total"] == 2 and stats["a3"]["total"] == 1
+
+
+def test_supabase_fetch_rows_handles_exact_multiple_of_page_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(labels, "SUPABASE_PAGE_SIZE", 2)
+    pages = [
+        [{"item_id": "i1", "label": "faithful", "comment": "", "time_spent": 1.0, "timestamp": "t1"},
+         {"item_id": "i2", "label": "faithful", "comment": "", "time_spent": 1.0, "timestamp": "t2"}],
+        [],
+    ]
+
+    class ExactSess:
+        def request(self, method, url, timeout=None, **kw):
+            off = int(kw["params"]["offset"])
+            return Resp(True, 200, pages[off // 2])
+
+    store = labels.SupabaseLabelStore(
+        "https://mock.supabase.co", "k", set(IDS), 3,
+        data_dir=tmp_path, session=ExactSess(), sleep=lambda s: None, retry_interval=None,
+    )
+    assert len(store.get_labels(1)) == 2
+
+
+def test_supabase_list_all_users_paginates(monkeypatch):
+    monkeypatch.setattr(auth, "SUPABASE_PAGE_SIZE", 2)
+    db = auth.SupabaseAuthDB("https://mock-proj.supabase.co", "mock-anon-key")
+    db.session = MagicMock()
+
+    user_pages = [
+        [{"id": 1, "username": "u1", "is_admin": False}, {"id": 2, "username": "u2", "is_admin": False}],
+        [{"id": 3, "username": "u3", "is_admin": True}],
+    ]
+
+    def fake_get(url, params=None, timeout=None):
+        r = MagicMock()
+        r.ok, r.status_code = True, 200
+        if "user_languages" in url:
+            r.json.return_value = [{"language_code": "ur"}]
+        else:
+            off = int((params or {}).get("offset", "0"))
+            r.json.return_value = user_pages[off // 2]
+        return r
+
+    db.session.get.side_effect = fake_get
+    users = db.list_all_users()
+    assert [u["username"] for u in users] == ["u1", "u2", "u3"]

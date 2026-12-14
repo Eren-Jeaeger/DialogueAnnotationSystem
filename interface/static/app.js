@@ -10,6 +10,9 @@ const S = {
   selectedLanguages: [],
   availableLanguages: [],
   activeLanguage: "all",
+  inPractice: false,
+  practiceDone: 0,
+  practiceTotal: 0,
   idx: 0,
   drafts: {},
   timerStart: Date.now(),
@@ -256,6 +259,14 @@ function render() {
 
   $("item-pos").textContent = `${S.idx + 1} / ${S.items.length}`;
   $("item-id").textContent = item.item_id;
+  $("item-id").title = item.item_id;
+  if ($("practice-banner")) {
+    $("practice-banner").hidden = !S.inPractice;
+    if (S.inPractice && $("practice-banner-text")) {
+      $("practice-banner-text").textContent =
+        `Practice Phase (Compulsory): ${S.practiceDone} / ${S.practiceTotal} completed — Complete all ${S.practiceTotal} practice dialogues to unlock the main set.`;
+    }
+  }
   if ($("item-lang")) {
     $("item-lang").textContent = item.language ? item.language.toUpperCase() : "";
   }
@@ -360,6 +371,7 @@ function save(label, delta, advance) {
   const comment = $("comment").value;
 
   // 1. Optimistic instant local update
+  const wasInPractice = S.inPractice;
   const before = L.progress(ids(), S.labels).done;
   const prevTime = S.labels[id] ? (S.labels[id].time_spent || 0) : 0;
   const optimisticRecord = {
@@ -372,17 +384,36 @@ function save(label, delta, advance) {
   delete S.drafts[id];
   S.timerStart = Date.now();
 
-  // 2. Immediately advance to next item (0ms latency, zero lag!)
-  const next = advance ? L.nextUnlabelled(ids(), S.labels, S.idx) : -1;
-  if (next >= 0) goTo(next);
-  else render();
+  const scoped = L.filterItemsByActiveLanguage(S.rawItems, S.activeLanguage, S.selectedLanguages);
+  const gated = L.gatePracticePhase(scoped, S.labels);
+  if (wasInPractice && !gated.inPractice) {
+    applyLanguageFilter();
+    const nextMain = L.nextUnlabelled(ids(), S.labels, -1);
+    goTo(nextMain >= 0 ? nextMain : 0);
+    S.session += 1;
+    if ($("session-chip")) $("session-chip").textContent = `Session: ${S.session}`;
+    if ($("profile-session-count")) $("profile-session-count").textContent = S.session;
+    try {
+      showToast(`Practice complete (${gated.practiceTotal}/${gated.practiceTotal})! Main dialogues unlocked.`, true);
+      confetti();
+    } catch (e) {
+      /* cosmetic */
+    }
+  } else {
+    S.practiceDone = gated.practiceDone;
+    S.practiceTotal = gated.practiceTotal;
+    // 2. Immediately advance to next item (0ms latency, zero lag!)
+    const next = advance ? L.nextUnlabelled(ids(), S.labels, S.idx) : -1;
+    if (next >= 0) goTo(next);
+    else render();
 
-  // 3. Celebrate milestones / quips immediately
-  try {
-    const p = L.progress(ids(), S.labels);
-    if (p.done > before) celebrate(before, p.done, p.total);
-  } catch (e) {
-    /* cosmetic */
+    // 3. Celebrate milestones / quips immediately
+    try {
+      const p = L.progress(ids(), S.labels);
+      if (p.done > before) celebrate(before, p.done, p.total);
+    } catch (e) {
+      /* cosmetic */
+    }
   }
 
   // 4. Send background save in parallel without blocking user interaction
@@ -663,7 +694,12 @@ async function loadState() {
 }
 
 function applyLanguageFilter() {
-  S.items = L.filterItemsByActiveLanguage(S.rawItems, S.activeLanguage, S.selectedLanguages);
+  const scoped = L.filterItemsByActiveLanguage(S.rawItems, S.activeLanguage, S.selectedLanguages);
+  const gated = L.gatePracticePhase(scoped, S.labels);
+  S.items = gated.items;
+  S.inPractice = gated.inPractice;
+  S.practiceDone = gated.practiceDone;
+  S.practiceTotal = gated.practiceTotal;
   $("grid").textContent = "";
   S.cellLabel = [];
   S.cellCur = -1;

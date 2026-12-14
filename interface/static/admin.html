@@ -72,8 +72,12 @@
     <section id="users-section">
       <div class="section-header">
         <h2 class="section-title">Annotators</h2>
-        <div style="display:flex;gap:var(--s2);align-items:center;">
+        <div style="display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;">
           <button id="export-all-btn" class="pill-btn">📥 Export All (CSV)</button>
+          <span id="export-sheet-wrap" style="display:inline-flex;gap:4px;align-items:center;" hidden>
+            <select id="export-sheet-select" class="pill-btn" aria-label="Select sheet to export"></select>
+            <button id="export-sheet-btn" class="pill-btn" type="button">📥 Export Sheet</button>
+          </span>
           <button id="export-dev-btn" class="pill-btn" title="All annotators, dev sheet only: ready for the pipeline inbox">📥 dev_en.csv</button>
           <button id="export-pilot-btn" class="pill-btn" title="All annotators, pilot sheet only: ready for the pipeline inbox">📥 pilot_en.csv</button>
           <button id="refresh-btn" class="pill-btn">↻ Refresh</button>

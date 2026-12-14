@@ -109,6 +109,28 @@
     return items.filter((it) => it && languageMatches(it.language, activeLanguage));
   }
 
+  // Compulsory practice gate: if any practice items exist in scope and are not all labelled,
+  // only the practice items are returned; once all practice items are done, main items unlock.
+  function gatePracticePhase(items, labels) {
+    const list = Array.isArray(items) ? items : [];
+    const lab = labels || {};
+    const practice = list.filter((it) => it && it.is_practice);
+    if (!practice.length) {
+      return { inPractice: false, items: list, practiceDone: 0, practiceTotal: 0 };
+    }
+    const practiceDone = practice.filter((it) => it.item_id in lab).length;
+    if (practiceDone < practice.length) {
+      return { inPractice: true, items: practice, practiceDone, practiceTotal: practice.length };
+    }
+    const main = list.filter((it) => it && !it.is_practice);
+    return {
+      inPractice: false,
+      items: main.length ? main : list,
+      practiceDone,
+      practiceTotal: practice.length,
+    };
+  }
+
   function normalTheme(v) {
     return v === "light" ? "light" : "dark";
   }
@@ -117,5 +139,5 @@
     return normalTheme(t) === "light" ? "dark" : "light";
   }
 
-  return { normalTheme, nextTheme, CLASSES, nextUnlabelled, historyTurns, keyAction, progress, clampDelta, MILESTONES, MILESTONE_MSGS, QUIPS, milestoneCrossed, milestoneMessage, quipFor, saveStatus, languageMatches, filterItemsByLanguages, filterItemsByActiveLanguage };
+  return { normalTheme, nextTheme, CLASSES, nextUnlabelled, historyTurns, keyAction, progress, clampDelta, MILESTONES, MILESTONE_MSGS, QUIPS, milestoneCrossed, milestoneMessage, quipFor, saveStatus, languageMatches, filterItemsByLanguages, filterItemsByActiveLanguage, gatePracticePhase };
 });

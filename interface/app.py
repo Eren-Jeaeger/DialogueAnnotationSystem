@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -119,23 +120,84 @@ def user_scope(items, languages):
 
 
 def loadSheets(dataDir):
-    """Return (api_items, dev_items, dev_sha). dev_items keep the CSV's own language for the legacy store."""
+    """Return (api_items, dev_items, dev_sha).
+
+    Supports both:
+    - Multi-language gold + practice sheets (practice_<lang>.csv, gold_<lang>.csv)
+    - Legacy dev_en.csv + optional pilot_en.csv sheets
+    """
     dataDir = Path(dataDir)
-    devItems, devSha = loadSheet(dataDir / "dev_en.csv")
-    sheets = {"dev_en": devItems}
-    pilotPath = dataDir / "pilot_en.csv"
-    if pilotPath.exists():
-        sheets["pilot_en"] = loadSheet(pilotPath)[0]
-    else:
-        print("pilot_en.csv not found, serving dev only", flush=True)
+    practice_paths = sorted(dataDir.glob("practice_*.csv"))
+    gold_paths = sorted(dataDir.glob("gold_*.csv"))
+    dev_path = dataDir / "dev_en.csv"
+    pilot_path = dataDir / "pilot_en.csv"
+
+    sheets = []  # list of (name, rows, is_practice, file_sha, mapped_lang_or_None)
+    devItems = None
+    devSha = None
+
+    if dev_path.exists():
+        devItems, devSha = loadSheet(dev_path)
+        if not practice_paths and not gold_paths:
+            sheets.append(("dev_en", devItems, False, devSha, SHEETS["dev_en"]))
+            if pilot_path.exists():
+                pilotItems, pilotSha = loadSheet(pilot_path)
+                sheets.append(("pilot_en", pilotItems, False, pilotSha, SHEETS["pilot_en"]))
+            else:
+                print("pilot_en.csv not found, serving dev only", flush=True)
+        else:
+            sheets.append(("dev_en", devItems, False, devSha, SHEETS["dev_en"]))
+            if pilot_path.exists():
+                pilotItems, pilotSha = loadSheet(pilot_path)
+                sheets.append(("pilot_en", pilotItems, False, pilotSha, SHEETS["pilot_en"]))
+    elif not practice_paths and not gold_paths:
+        # Preserve original SheetError message when dev_en.csv is missing in empty dirs
+        loadSheet(dev_path)
+
+    # Practice sheets first, then gold sheets so item order starts with compulsory practice
+    for p in practice_paths:
+        rows, sha = loadSheet(p)
+        sheets.append((p.stem, rows, True, sha, None))
+    for p in gold_paths:
+        rows, sha = loadSheet(p)
+        sheets.append((p.stem, rows, False, sha, None))
+
+    has_multi = bool(practice_paths or gold_paths)
     items, owner = [], {}
-    for name, rows in sheets.items():
+    hash_parts = []
+    for name, rows, is_practice, sha, mapped_lang in sheets:
+        hash_parts.append(f"{name}:{sha}")
         for it in rows:
             if it["item_id"] in owner:
                 raise SheetError(f"duplicate item_id {it['item_id']} in {owner[it['item_id']]}.csv and {name}.csv")
             owner[it["item_id"]] = name
-            items.append({**it, "language": SHEETS[name], "orig_language": it["language"]})
+            lang = mapped_lang if mapped_lang else str(it["language"]).strip().lower()
+            entry = {**it, "language": lang, "orig_language": it["language"]}
+            if has_multi:
+                entry["sheet"] = name
+                entry["is_practice"] = is_practice
+            items.append(entry)
+
+    if devItems is None:
+        devItems = items
+    if devSha is None:
+        devSha = hashlib.sha256("|".join(hash_parts).encode("utf-8")).hexdigest()
     return items, devItems, devSha
+
+
+def _practice_remaining_for(items, target_item, labelled_ids):
+    """Return (remaining, total) practice items for target_item's language. (0, 0) when target is practice or none exist."""
+    if not target_item or target_item.get("is_practice"):
+        return 0, 0
+    base_lang = str(target_item.get("orig_language") or target_item.get("language") or "").strip().lower().split("_")[0]
+    practice_items = [
+        i for i in items
+        if i.get("is_practice") and language_matches(i.get("language"), base_lang)
+    ]
+    if not practice_items:
+        return 0, 0
+    remaining = sum(1 for i in practice_items if i["item_id"] not in labelled_ids)
+    return remaining, len(practice_items)
 
 
 def _isoNow(clock):
@@ -490,6 +552,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 users = srv.authDb.list_all_users()
                 label_stats = self._get_label_stats()
                 total_items = srv.labelStore.total if hasattr(srv, "labelStore") else srv.store.total
+                sheets = sorted({
+                    i.get("sheet") or next((k for k, v in SHEETS.items() if v == i.get("language")), None)
+                    for i in srv.items
+                } - {None})
                 for u in users:
                     uname = u["username"]
                     s = label_stats.get(uname, {})
@@ -498,7 +564,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     u["hallucination"] = s.get("hallucination", 0)
                     u["uncertain"] = s.get("uncertain", 0)
                     u["last_active"] = s.get("last_active", "")
-                self._json(200, {"users": users, "total_items": total_items})
+                self._json(200, {"users": users, "total_items": total_items, "sheets": sheets})
             except StorageUnavailable:
                 raise
             except Exception as e:
@@ -533,9 +599,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 target_uid = params.get("user_id")
                 sheet = params.get("sheet")
                 if sheet:
-                    code = SHEETS.get(sheet)
-                    sheet_items = [i for i in srv.items if i["language"] == code]
-                    if not code or not sheet_items:
+                    legacy_code = SHEETS.get(sheet)
+                    sheet_items = [
+                        i for i in srv.items
+                        if (i.get("sheet") == sheet) or (not i.get("sheet") and legacy_code and i.get("language") == legacy_code)
+                    ]
+                    if not sheet_items:
                         return self._json(404, {"error": f"unknown or empty sheet {sheet!r}"})
                     ids = {i["item_id"] for i in sheet_items}
                     recs = [r for r in srv.labelStore.export_all() if r.get("item_id") in ids]
@@ -791,6 +860,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._json(401, {"error": "unauthorized"})
                 if user.get("consent_version") != CONSENT_VERSION:
                     return self._json(403, CONSENT_REQUIRED)
+                target_item = next((i for i in srv.items if i["item_id"] == body["item_id"]), None)
+                if target_item and not target_item.get("is_practice") and any(i.get("is_practice") for i in srv.items):
+                    cache = getattr(srv.labelStore, "_cache", None)
+                    existing_labels = (
+                        cache[user["id"]]
+                        if (isinstance(cache, dict) and user["id"] in cache)
+                        else srv.labelStore.get_labels(user["id"])
+                    )
+                    rem, tot = _practice_remaining_for(srv.items, target_item, existing_labels)
+                    if rem > 0:
+                        return self._json(403, {
+                            "error": f"Complete all {tot} practice dialogues first ({rem} remaining).",
+                            "practice_remaining": rem,
+                            "practice_total": tot,
+                        })
                 try:
                     rec = srv.labelStore.record(
                         user["id"], user["username"],
@@ -858,18 +942,17 @@ def makeServer(dataDir, port=0, host="127.0.0.1", clock=time.time, authDb=None, 
     store = LabelStore(dataDir, devItems, sha, clock)
     try:
         srv = Server((bind_host, port), Handler)
+    except socket.gaierror:
+        try:
+            srv = Server(("0.0.0.0", port), Handler)
+        except OSError:
+            if not port:
+                raise
+            srv = Server(("0.0.0.0", 0), Handler)
     except OSError:
-        if bind_host != "0.0.0.0":
-            try:
-                srv = Server(("0.0.0.0", port), Handler)
-            except OSError:
-                if not port:
-                    raise
-                srv = Server(("0.0.0.0", 0), Handler)
-        elif not port:
+        if not port:
             raise
-        else:
-            srv = Server((bind_host, 0), Handler)
+        srv = Server((bind_host, 0), Handler)
     srv.dataDir, srv.items, srv.sha, srv.store, srv.clock = dataDir, items, sha, store, clock
     srv.devItems = devItems
     srv.authDb = authDb if authDb is not None else get_auth_db(dataDir / "users.db")
